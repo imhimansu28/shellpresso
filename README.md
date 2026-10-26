@@ -4,6 +4,42 @@ A cozy native **Rust/macOS** workspace for your shell, powered by Ghostty's term
 
 **Status: 0.1 local beta.** This is a working initial application, not a claim of production-level parity with Ghostty/iTerm2. Supported build target: Apple Silicon macOS (tested on this development Mac). Other platforms are not packaged.
 
+## Screenshots
+
+Real UI captures from isolated demo sessions, using sample tasks, commands and
+fictional Spotify playback—not personal files or a connected Spotify account.
+These captures show the header and panels; Ghostty's separate native terminal
+surface and the macOS title bar are not included, so the central terminal area is blank.
+
+### Org tasks
+
+A compact outline with recurring tasks, priorities, tags and checklists, shown in
+Gruvbox Light Hard with Cascadia cursive text. The header pencil opens the file in
+Neovim; the `⋯` menu contains file actions.
+
+![shellpresso task sidebar with highlighted TODO, WAIT and DONE states, dates, tags and checklists](docs/screenshots/tasks.png)
+
+### Spotify
+
+Keep playback controls in the header and open the drawer for track details,
+volume and seeking. The track and device below are explicitly fictional demo data.
+
+![shellpresso Spotify header mini-player and playback drawer showing a fictional track and device](docs/screenshots/spotify.png)
+
+### Settings
+
+Settings stay grouped and collapsed until needed. Here, **Shell & completion** is
+expanded to show the Coffee Minimal prompt and Fuzzy Tab completion toggles.
+
+![shellpresso grouped Settings with Shell and completion expanded and labelled On and Off toggles](docs/screenshots/settings.png)
+
+### Unified search
+
+One query across aliases, history and terminal output, with source filters.
+Selecting an alias or history result inserts it without executing it.
+
+![shellpresso Search drawer with All, Aliases, History and Output filters and sample search results](docs/screenshots/search.png)
+
 ## Included
 
 - Real interactive login zsh. Original startup files are sourced by zsh, not parsed or rewritten by the app. Existing plugins, prompt and normal aliases are preserved where compatible.
@@ -208,6 +244,20 @@ SHELLPRESSO_PROFILE=debug ./scripts/package.sh --features visual-check
 ```
 
 It exports `.build/ui-start.png`, `ui-history.png` and `ui-settings.png` and checks that the Tasks SVG paints visible pixels. `ui-tasks-light.png`, `ui-tasks-dark.png` and `ui-tasks-large.png` exercise the compact Org outline with Cascadia/alternative fonts, recurring timestamps, custom states, priorities, tags, checkboxes and larger text; the light/dark captures also assert painted semantic colours. `ui-tasks-large-scrolled.png` checks that the last task remains reachable with larger text. `ui-task-menu-empty.png` and `ui-task-menu-file.png` show disabled/available file actions; the smoke journey checks menu keyboard navigation, refresh, dismissal, header editing and new-file selection without launching Finder or native file dialogs. It also exports `ui-terminal-open.png` and `ui-terminal-closed.png` directly from the isolated terminal’s native Metal surface after repeated toggles. `ui-watermark-off.png` and `ui-watermark-dark.png` check native background reload in light/dark states. The other captures contain GPUI chrome only; Ghostty's separate native terminal surface and the macOS title bar are not in those images. `ui-tabs.png` captures the minimum-width tab overflow state; `ui-tab-running.png` captures a real foreground command name and elapsed time in its tab. The same native journey follows an actual directory change and clicks the Settings accordion, verifies toggle persistence in both directions, and opens the command palette from Settings. Search checks additionally export `ui-search-all.png` (combined results), `ui-search.png` (output filter chrome) and `ui-search-terminal.png` (native highlights). The same journey checks daily-quote caching, visibility stability and date rollover, command-palette navigation, safe history insertion, rename/save/cancel, one-shot notification state and Spotify setup validation. OS notifications and the Spotify worker are disabled in smoke mode. `ui-palette.png`, `ui-spotify-setup.png` and `ui-spotify-player-fixture.png` show the panels; `ui-header-player-wide.png` checks the compact player alongside the centered quote. Spotify captures use explicitly fictional playback, not a connected account. Test windows do not request activation. Build a normal release package again before installation; the `visual-check` feature is not needed in the installed app.
+
+The README screenshots are unmodified copies of the isolated visual-check captures.
+After running the visual-check commands above, refresh them with:
+
+```sh
+cp .build/ui-tasks-light.png docs/screenshots/tasks.png
+cp .build/ui-spotify-brand-6.png docs/screenshots/spotify.png
+cp .build/ui-shell-options.png docs/screenshots/settings.png
+cp .build/ui-search-all.png docs/screenshots/search.png
+```
+
+Use only demo fixtures for this gallery, not screenshots of personal terminal
+sessions or live Spotify accounts. Copy the images before another smoke run,
+which clears previous captures from `.build/`.
 
 macOS window capture may require Screen Recording permission. A passed smoke test is not a substitute for a visual/accessibility audit. The current native backend may log a display-link creation warning and use its rendering fallback. Font bold-italic may be synthesized if the installed family lacks that face.
 
