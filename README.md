@@ -44,17 +44,21 @@ own native view, which these captures don't include._
 
 ## How it works
 
-```text
-┌──────────────────────── shellpresso window (GPUI) ─────────────────────────┐
-│ header: tabs · quote · search · settings · spotify                         │
-│ ┌──────────┐ ┌─────────────────────────────────────┐ ┌──────────────────┐ │
-│ │ Org      │ │  Ghostty surface (native NSView,    │ │ drawer: search / │ │
-│ │ sidebar  │ │  Metal) ── PTY ── zsh -il           │ │ settings / ...   │ │
-│ └──────────┘ └─────────────────────────────────────┘ └──────────────────┘ │
-└────────────────────────────────────────────────────────────────────────────┘
-        ▲ key/mouse events, theme config        │ shell events (start/finish/cwd)
-        │                                       ▼
-   gpui-libghostty adapter + ObjC shim    per-tab private zsh bridge (temp dir)
+```mermaid
+flowchart TB
+    ui["<b>shellpresso window</b> (GPUI)<br/>header · tabs · Org sidebar · search &amp; settings drawers"]
+    adapter["gpui-libghostty adapter<br/>+ Objective-C shim"]
+    ghostty["<b>Ghostty surface</b><br/>native NSView · Metal rendering"]
+    zsh["<b>zsh -il</b> in a PTY<br/>your normal dotfiles and plugins"]
+    bridge["Per-tab bridge files<br/>events + alias snapshot in a private temp dir"]
+    store[("SQLite history<br/>settings.json")]
+
+    ui -- "keys, mouse, theme config" --> adapter
+    adapter --> ghostty
+    ghostty <-- "PTY input / output" --> zsh
+    zsh -- "preexec / precmd hooks" --> bridge
+    bridge -- "read every 250 ms" --> ui
+    ui -- "finished commands" --> store
 ```
 
 1. **UI (GPUI).** The window, header, sidebar and drawers are drawn with GPUI, the
