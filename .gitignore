@@ -1,0 +1,6 @@
+target/
+/.tools/
+/.build/
+/dist/
+/.generated-images/
+.DS_Store

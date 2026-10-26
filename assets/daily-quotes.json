@@ -1,0 +1,1462 @@
+[
+  {
+    "date": "2026-10-23",
+    "quote": "Finish a modest piece and let it be modest without apology."
+  },
+  {
+    "date": "2026-10-24",
+    "quote": "Make room for hobbies that never become useful to your career."
+  },
+  {
+    "date": "2026-10-25",
+    "quote": "Use the documentation as a conversation, not a memory test."
+  },
+  {
+    "date": "2026-10-26",
+    "quote": "A little less complexity can be a generous gift to your team."
+  },
+  {
+    "date": "2026-10-27",
+    "quote": "Leave a test where the surprise used to catch you off guard."
+  },
+  {
+    "date": "2026-10-28",
+    "quote": "Look at the edge case; it may have something to teach you."
+  },
+  {
+    "date": "2026-10-29",
+    "quote": "Practice the part that feels uncertain, in a manageable dose."
+  },
+  {
+    "date": "2026-10-30",
+    "quote": "You can close a difficult day without drawing a lesson from it."
+  },
+  {
+    "date": "2026-10-31",
+    "quote": "Give a vague task a first action you can point to."
+  },
+  {
+    "date": "2026-11-01",
+    "quote": "The version of success you want is allowed to be less visible."
+  },
+  {
+    "date": "2026-11-02",
+    "quote": "Leave some attention for the world outside the next deadline."
+  },
+  {
+    "date": "2026-11-03",
+    "quote": "An honest handover does not hide the unfinished edges."
+  },
+  {
+    "date": "2026-11-04",
+    "quote": "You may understand more than you can confidently explain today."
+  },
+  {
+    "date": "2026-11-05",
+    "quote": "Make the ordinary path easy for someone else to understand."
+  },
+  {
+    "date": "2026-11-06",
+    "quote": "A helpful answer leaves room for the next question."
+  },
+  {
+    "date": "2026-11-07",
+    "quote": "Keep the user in mind when deciding which detail deserves polish."
+  },
+  {
+    "date": "2026-11-08",
+    "quote": "Offer the explanation you would have welcomed on your first day."
+  },
+  {
+    "date": "2026-11-09",
+    "quote": "Understanding why it broke is work worth leaving time for."
+  },
+  {
+    "date": "2026-11-10",
+    "quote": "A thoughtful handoff includes what still makes you uncertain."
+  },
+  {
+    "date": "2026-11-11",
+    "quote": "Leave room in your notes for what you do not yet understand."
+  },
+  {
+    "date": "2026-11-12",
+    "quote": "A boundary can be kind even when someone wishes it were different."
+  },
+  {
+    "date": "2026-11-13",
+    "quote": "An unfamiliar tool is an invitation, not an entrance exam."
+  },
+  {
+    "date": "2026-11-14",
+    "quote": "You can respect advice without making it the author of your plans."
+  },
+  {
+    "date": "2026-11-15",
+    "quote": "The first explanation can be a draft rather than a promise."
+  },
+  {
+    "date": "2026-11-16",
+    "quote": "An honest estimate includes the things you still need to learn."
+  },
+  {
+    "date": "2026-11-17",
+    "quote": "A useful day may include a conversation with no outcome."
+  },
+  {
+    "date": "2026-11-18",
+    "quote": "Some days, progress is making the problem less mysterious."
+  },
+  {
+    "date": "2026-11-19",
+    "quote": "Something you learned slowly can still become familiar ground."
+  },
+  {
+    "date": "2026-11-20",
+    "quote": "An empty hour can stay empty without needing an explanation."
+  },
+  {
+    "date": "2026-11-21",
+    "quote": "Choose a piece of the work small enough to finish with care."
+  },
+  {
+    "date": "2026-11-22",
+    "quote": "Make one prediction before running the example, then compare."
+  },
+  {
+    "date": "2026-11-23",
+    "quote": "Open the file, get your bearings, and decide what fits today."
+  },
+  {
+    "date": "2026-11-24",
+    "quote": "Explain the tradeoff rather than pretending the design has none."
+  },
+  {
+    "date": "2026-11-25",
+    "quote": "You can spend today preparing without apologizing for not arriving."
+  },
+  {
+    "date": "2026-11-26",
+    "quote": "Leave the mystery smaller than it was when you opened the file."
+  },
+  {
+    "date": "2026-11-27",
+    "quote": "An abandoned approach does not forbid a different beginning."
+  },
+  {
+    "date": "2026-11-28",
+    "quote": "A full weekend need not include a single personal project."
+  },
+  {
+    "date": "2026-11-29",
+    "quote": "The next thing to learn may be hiding in a familiar task."
+  },
+  {
+    "date": "2026-11-30",
+    "quote": "Let a meal be a meal rather than a pause full of planning."
+  },
+  {
+    "date": "2026-12-01",
+    "quote": "Reading someone else's solution can reveal a different question."
+  },
+  {
+    "date": "2026-12-02",
+    "quote": "Clear names are a small kindness to a future tired reader."
+  },
+  {
+    "date": "2026-12-03",
+    "quote": "Keep your guesses light enough to replace with better evidence."
+  },
+  {
+    "date": "2026-12-04",
+    "quote": "Bring the rough idea to the table before certainty silences it."
+  },
+  {
+    "date": "2026-12-05",
+    "quote": "A careful release includes a plan for when your assumptions fail."
+  },
+  {
+    "date": "2026-12-06",
+    "quote": "You can be nervous and still ask the question that matters."
+  },
+  {
+    "date": "2026-12-07",
+    "quote": "Credit the quiet contribution that kept the work moving."
+  },
+  {
+    "date": "2026-12-08",
+    "quote": "You can enjoy a quiet afternoon without calling it recovery."
+  },
+  {
+    "date": "2026-12-09",
+    "quote": "Make room for a future that differs from your oldest picture of it."
+  },
+  {
+    "date": "2026-12-10",
+    "quote": "Notice the smaller effort a once-difficult task now requires."
+  },
+  {
+    "date": "2026-12-11",
+    "quote": "Share the context that once took you an afternoon to discover."
+  },
+  {
+    "date": "2026-12-12",
+    "quote": "Your notes can hold uncertainty without needing to hide it."
+  },
+  {
+    "date": "2026-12-13",
+    "quote": "A well-placed example can do more than a page of instructions."
+  },
+  {
+    "date": "2026-12-14",
+    "quote": "People deserve patience before they prove themselves useful."
+  },
+  {
+    "date": "2026-12-15",
+    "quote": "Make the failure easier to see before making it disappear."
+  },
+  {
+    "date": "2026-12-16",
+    "quote": "Finishing early can mean enjoying the time, not filling it."
+  },
+  {
+    "date": "2026-12-17",
+    "quote": "You are free to learn a tool without making it your identity."
+  },
+  {
+    "date": "2026-12-18",
+    "quote": "Include the person who understands the problem from another angle."
+  },
+  {
+    "date": "2026-12-19",
+    "quote": "You need not settle every open question before taking a break."
+  },
+  {
+    "date": "2026-12-20",
+    "quote": "A simple example gives a difficult idea somewhere to land."
+  },
+  {
+    "date": "2026-12-21",
+    "quote": "A small offer of help works best with room to say no."
+  },
+  {
+    "date": "2026-12-22",
+    "quote": "A useful bug report begins with what you actually noticed."
+  },
+  {
+    "date": "2026-12-23",
+    "quote": "Try the small experiment before building the large theory."
+  },
+  {
+    "date": "2026-12-24",
+    "quote": "A test name can explain the promise your code is trying to keep."
+  },
+  {
+    "date": "2026-12-25",
+    "quote": "Send the thoughtful question even if your wording is not perfect."
+  },
+  {
+    "date": "2026-12-26",
+    "quote": "Rest does not need to return a measurable improvement tomorrow."
+  },
+  {
+    "date": "2026-12-27",
+    "quote": "A slow week does not cancel the practice you have already done."
+  },
+  {
+    "date": "2026-12-28",
+    "quote": "A new direction can begin with one conversation, not a grand exit."
+  },
+  {
+    "date": "2026-12-29",
+    "quote": "Save your place, close the laptop, and let dinner have your attention."
+  },
+  {
+    "date": "2026-12-30",
+    "quote": "A clear error message is care delivered at a difficult moment."
+  },
+  {
+    "date": "2026-12-31",
+    "quote": "The part you cannot explain yet tells you where to look next."
+  },
+  {
+    "date": "2027-01-01",
+    "quote": "There is useful work between being puzzled and having a fix."
+  },
+  {
+    "date": "2027-01-02",
+    "quote": "Understanding one layer is a worthy use of a study session."
+  },
+  {
+    "date": "2027-01-03",
+    "quote": "Check the input before arguing with the surprising output."
+  },
+  {
+    "date": "2027-01-04",
+    "quote": "Let the comment explain the choice, not repeat the action."
+  },
+  {
+    "date": "2027-01-05",
+    "quote": "Stay with the detail long enough to describe it honestly."
+  },
+  {
+    "date": "2027-01-06",
+    "quote": "Choosing what not to study today protects what you can absorb."
+  },
+  {
+    "date": "2027-01-07",
+    "quote": "Before adding an option, ask who will have to understand it."
+  },
+  {
+    "date": "2027-01-08",
+    "quote": "Give yourself permission to be unavailable for a little while."
+  },
+  {
+    "date": "2027-01-09",
+    "quote": "You need not hurry a decision just to escape its uncertainty."
+  },
+  {
+    "date": "2027-01-10",
+    "quote": "You do not need an impressive story to justify a fresh start."
+  },
+  {
+    "date": "2027-01-11",
+    "quote": "When the stack trace feels crowded, follow one call at a time."
+  },
+  {
+    "date": "2027-01-12",
+    "quote": "Good defaults spare someone a decision they did not want to make."
+  },
+  {
+    "date": "2027-01-13",
+    "quote": "A missing detail is a reason to investigate, not to panic."
+  },
+  {
+    "date": "2027-01-14",
+    "quote": "You can care deeply without carrying every problem home."
+  },
+  {
+    "date": "2027-01-15",
+    "quote": "Choose a break that does not ask you to keep performing."
+  },
+  {
+    "date": "2027-01-16",
+    "quote": "A modest plan that fits your life deserves to be taken seriously."
+  },
+  {
+    "date": "2027-01-17",
+    "quote": "Thank the person who makes an awkward question feel welcome."
+  },
+  {
+    "date": "2027-01-18",
+    "quote": "Keep a record of discoveries, not just a list of unfinished work."
+  },
+  {
+    "date": "2027-01-19",
+    "quote": "There is no deadline for understanding every part of yourself."
+  },
+  {
+    "date": "2027-01-20",
+    "quote": "Make room for a slower explanation when someone needs it."
+  },
+  {
+    "date": "2027-01-21",
+    "quote": "Compare one working example with the case that went wrong."
+  },
+  {
+    "date": "2027-01-22",
+    "quote": "Keep a small playground where unfinished ideas can be tried."
+  },
+  {
+    "date": "2027-01-23",
+    "quote": "The pace of another person tells little about your own needs."
+  },
+  {
+    "date": "2027-01-24",
+    "quote": "Being reachable at every hour is not a measure of your care."
+  },
+  {
+    "date": "2027-01-25",
+    "quote": "Returning after a gap does not require an apology to the work."
+  },
+  {
+    "date": "2027-01-26",
+    "quote": "You can celebrate a friend's progress without discounting your own."
+  },
+  {
+    "date": "2027-01-27",
+    "quote": "Explain an idea aloud and listen for the place you hesitate."
+  },
+  {
+    "date": "2027-01-28",
+    "quote": "Let a delayed result remain uncertain rather than calling it failure."
+  },
+  {
+    "date": "2027-01-29",
+    "quote": "You can want to improve and still appreciate how you are doing."
+  },
+  {
+    "date": "2027-01-30",
+    "quote": "You can value good work without polishing every corner equally."
+  },
+  {
+    "date": "2027-01-31",
+    "quote": "A quiet look at the data may help more than another rewrite."
+  },
+  {
+    "date": "2027-02-01",
+    "quote": "Admitting that something matters to you is its own brave step."
+  },
+  {
+    "date": "2027-02-02",
+    "quote": "Undoing an experiment still leaves you with its evidence."
+  },
+  {
+    "date": "2027-02-03",
+    "quote": "Compare two examples and notice what stays the same in both."
+  },
+  {
+    "date": "2027-02-04",
+    "quote": "Pick a next step that fits the energy you actually have."
+  },
+  {
+    "date": "2027-02-05",
+    "quote": "Choose a boundary you can explain without inventing an excuse."
+  },
+  {
+    "date": "2027-02-06",
+    "quote": "Step through the code at the pace your understanding needs."
+  },
+  {
+    "date": "2027-02-07",
+    "quote": "Choose the opportunity that fits your values, not just your fears."
+  },
+  {
+    "date": "2027-02-08",
+    "quote": "Try explaining the concept without borrowing its longest words."
+  },
+  {
+    "date": "2027-02-09",
+    "quote": "Check the boundary where one reasonable assumption meets another."
+  },
+  {
+    "date": "2027-02-10",
+    "quote": "Your expertise can make the room more welcoming, not more guarded."
+  },
+  {
+    "date": "2027-02-11",
+    "quote": "Consider the ordinary cause before inventing an elaborate one."
+  },
+  {
+    "date": "2027-02-12",
+    "quote": "There is more to a good life than having an efficient week."
+  },
+  {
+    "date": "2027-02-13",
+    "quote": "You can explore an idea without adopting it as a plan."
+  },
+  {
+    "date": "2027-02-14",
+    "quote": "Pass along the useful note instead of guarding a small advantage."
+  },
+  {
+    "date": "2027-02-15",
+    "quote": "A clear reproduction is a useful result, even without a fix."
+  },
+  {
+    "date": "2027-02-16",
+    "quote": "Your lunch does not need to wait for a successful test run."
+  },
+  {
+    "date": "2027-02-17",
+    "quote": "Some lessons need a second example and a quieter morning."
+  },
+  {
+    "date": "2027-02-18",
+    "quote": "The problem may be complicated without your being inadequate."
+  },
+  {
+    "date": "2027-02-19",
+    "quote": "An unnecessary feature can be removed without wasting its lesson."
+  },
+  {
+    "date": "2027-02-20",
+    "quote": "Let someone finish describing the difficulty before naming a fix."
+  },
+  {
+    "date": "2027-02-21",
+    "quote": "Let the music play without doing another thing alongside it."
+  },
+  {
+    "date": "2027-02-22",
+    "quote": "A boring solution can leave more attention for an interesting life."
+  },
+  {
+    "date": "2027-02-23",
+    "quote": "Turn down the urgency when the deadline only lives in your head."
+  },
+  {
+    "date": "2027-02-24",
+    "quote": "You can make a practical plan without predicting every obstacle."
+  },
+  {
+    "date": "2027-02-25",
+    "quote": "A clean restart can test a theory; record what it tells you."
+  },
+  {
+    "date": "2027-02-26",
+    "quote": "A careful pause can belong inside a good decision."
+  },
+  {
+    "date": "2027-02-27",
+    "quote": "Let your first attempt teach you what the instructions meant."
+  },
+  {
+    "date": "2027-02-28",
+    "quote": "Keep a place for work that matters but will not finish today."
+  },
+  {
+    "date": "2027-03-01",
+    "quote": "Keep the parts that work while you rethink the parts that do not."
+  },
+  {
+    "date": "2027-03-02",
+    "quote": "A mistaken guess is easier to learn from when written down."
+  },
+  {
+    "date": "2027-03-03",
+    "quote": "The odd result deserves a notebook, not a verdict on you."
+  },
+  {
+    "date": "2027-03-04",
+    "quote": "Let the lesson be specific and the judgment of yourself gentle."
+  },
+  {
+    "date": "2027-03-05",
+    "quote": "There is a person having a whole day on the other side."
+  },
+  {
+    "date": "2027-03-06",
+    "quote": "Some work gets clearer before it gets noticeably easier."
+  },
+  {
+    "date": "2027-03-07",
+    "quote": "Set down the problem without demanding that sleep solve it."
+  },
+  {
+    "date": "2027-03-08",
+    "quote": "Curiosity can be quiet enough to fit into an ordinary day."
+  },
+  {
+    "date": "2027-03-09",
+    "quote": "Let the finished piece be useful rather than proof of perfection."
+  },
+  {
+    "date": "2027-03-10",
+    "quote": "Ask what a term means instead of carrying the uncertainty."
+  },
+  {
+    "date": "2027-03-11",
+    "quote": "Speak honestly about the tradeoff you are finding difficult."
+  },
+  {
+    "date": "2027-03-12",
+    "quote": "Repair the misunderstanding without collecting evidence to win it."
+  },
+  {
+    "date": "2027-03-13",
+    "quote": "Some days call for maintenance rather than a new milestone."
+  },
+  {
+    "date": "2027-03-14",
+    "quote": "Test the assumption that seems too obvious to write down."
+  },
+  {
+    "date": "2027-03-15",
+    "quote": "Read the whole proposal before defending your first reaction."
+  },
+  {
+    "date": "2027-03-16",
+    "quote": "Protect an evening that belongs to more than your unfinished code."
+  },
+  {
+    "date": "2027-03-17",
+    "quote": "A feature can wait until you understand the need it would serve."
+  },
+  {
+    "date": "2027-03-18",
+    "quote": "You are allowed to change your mind after seeing the result."
+  },
+  {
+    "date": "2027-03-19",
+    "quote": "An unanswered message is not always an unfinished obligation."
+  },
+  {
+    "date": "2027-03-20",
+    "quote": "Save the example that fooled you; it may clarify a future test."
+  },
+  {
+    "date": "2027-03-21",
+    "quote": "Make your thanks specific enough for the effort to feel noticed."
+  },
+  {
+    "date": "2027-03-22",
+    "quote": "Find a patient explanation rather than a reason to feel behind."
+  },
+  {
+    "date": "2027-03-23",
+    "quote": "The best place for an idea may be a note rather than today's code."
+  },
+  {
+    "date": "2027-03-24",
+    "quote": "Your body is allowed a voice in how the work gets scheduled."
+  },
+  {
+    "date": "2027-03-25",
+    "quote": "End the session by making the next beginning a little easier."
+  },
+  {
+    "date": "2027-03-26",
+    "quote": "A little attention spent well need not become a long night."
+  },
+  {
+    "date": "2027-03-27",
+    "quote": "Sharing a rough draft lets someone help before it hardens."
+  },
+  {
+    "date": "2027-03-28",
+    "quote": "Needing to look it up again is compatible with learning it."
+  },
+  {
+    "date": "2027-03-29",
+    "quote": "Being available to everyone is not the same as being kind."
+  },
+  {
+    "date": "2027-03-30",
+    "quote": "Ask for another pair of eyes before yours are too tired."
+  },
+  {
+    "date": "2027-03-31",
+    "quote": "Make space for the answer that is less exciting but more clear."
+  },
+  {
+    "date": "2027-04-01",
+    "quote": "Forward may mean revisiting a choice with a clearer understanding."
+  },
+  {
+    "date": "2027-04-02",
+    "quote": "A patient answer can make the next question easier to ask."
+  },
+  {
+    "date": "2027-04-03",
+    "quote": "An apology and a practical repair can share the same sentence."
+  },
+  {
+    "date": "2027-04-04",
+    "quote": "There is no need to turn every walk into a planning session."
+  },
+  {
+    "date": "2027-04-05",
+    "quote": "Before changing the code, give the surprise a closer look."
+  },
+  {
+    "date": "2027-04-06",
+    "quote": "Read a review comment as a suggestion before hearing a tone."
+  },
+  {
+    "date": "2027-04-07",
+    "quote": "Give your hands a pause and your thoughts a different view."
+  },
+  {
+    "date": "2027-04-08",
+    "quote": "A stubborn bug can wait while you make yourself some lunch."
+  },
+  {
+    "date": "2027-04-09",
+    "quote": "Kindness belongs in the review, not only in the thank-you."
+  },
+  {
+    "date": "2027-04-10",
+    "quote": "Make reentry gentle enough that you do not have to dread it."
+  },
+  {
+    "date": "2027-04-11",
+    "quote": "A bug becomes less intimidating when you can reproduce it."
+  },
+  {
+    "date": "2027-04-12",
+    "quote": "You can take your time without turning time into an enemy."
+  },
+  {
+    "date": "2027-04-13",
+    "quote": "Close the editor with a note, not a bargain to return tonight."
+  },
+  {
+    "date": "2027-04-14",
+    "quote": "Find one familiar part before asking yourself for momentum."
+  },
+  {
+    "date": "2027-04-15",
+    "quote": "Read the error once for facts and once without the alarm."
+  },
+  {
+    "date": "2027-04-16",
+    "quote": "Leave enough context for a future reader to question your choice."
+  },
+  {
+    "date": "2027-04-17",
+    "quote": "A quiet morning need not be rescued by a list of achievements."
+  },
+  {
+    "date": "2027-04-18",
+    "quote": "Consistency can include adjusting the routine when life changes."
+  },
+  {
+    "date": "2027-04-19",
+    "quote": "Leave feedback that helps the author decide what to try next."
+  },
+  {
+    "date": "2027-04-20",
+    "quote": "Start the conversation before you have every possible answer ready."
+  },
+  {
+    "date": "2027-04-21",
+    "quote": "Save the clever trick for the place where it genuinely helps."
+  },
+  {
+    "date": "2027-04-22",
+    "quote": "One resolved uncertainty can make the next step less heavy."
+  },
+  {
+    "date": "2027-04-23",
+    "quote": "Follow an interesting detail without demanding a payoff."
+  },
+  {
+    "date": "2027-04-24",
+    "quote": "The task can remain unfinished while your working day is complete."
+  },
+  {
+    "date": "2027-04-25",
+    "quote": "An old project can show you how your questions have changed."
+  },
+  {
+    "date": "2027-04-26",
+    "quote": "Offer enough context for someone to stand beside the problem."
+  },
+  {
+    "date": "2027-04-27",
+    "quote": "Keep the next step visible and the distant ones flexible."
+  },
+  {
+    "date": "2027-04-28",
+    "quote": "The newest person may be asking the question the team needs."
+  },
+  {
+    "date": "2027-04-29",
+    "quote": "Taking care of yourself is not a detour from being capable."
+  },
+  {
+    "date": "2027-04-30",
+    "quote": "Readable code gives tired people a better chance of getting it right."
+  },
+  {
+    "date": "2027-05-01",
+    "quote": "Treat a request for clarification as care for getting it right."
+  },
+  {
+    "date": "2027-05-02",
+    "quote": "Separate the symptoms before deciding they share a cause."
+  },
+  {
+    "date": "2027-05-03",
+    "quote": "Give your eyes a distance that is not another window."
+  },
+  {
+    "date": "2027-05-04",
+    "quote": "Keep promises small enough to leave room for being human."
+  },
+  {
+    "date": "2027-05-05",
+    "quote": "Mention the quiet repair that kept everyone else's work possible."
+  },
+  {
+    "date": "2027-05-06",
+    "quote": "Speaking up can be a quiet sentence said at the right moment."
+  },
+  {
+    "date": "2027-05-07",
+    "quote": "Notice which example finally made the unfamiliar idea clear."
+  },
+  {
+    "date": "2027-05-08",
+    "quote": "Let today's effort have an ending, even if the work does not."
+  },
+  {
+    "date": "2027-05-09",
+    "quote": "Your experience has value without being the same as anyone else's."
+  },
+  {
+    "date": "2027-05-10",
+    "quote": "Tell a colleague what their careful work made easier for you."
+  },
+  {
+    "date": "2027-05-11",
+    "quote": "Some of your best hours can happen far from a keyboard."
+  },
+  {
+    "date": "2027-05-12",
+    "quote": "Wondering how it works is already a way of paying attention."
+  },
+  {
+    "date": "2027-05-13",
+    "quote": "Give your plans permission to learn from the day you had."
+  },
+  {
+    "date": "2027-05-14",
+    "quote": "Polish the part that causes friction before adding another."
+  },
+  {
+    "date": "2027-05-15",
+    "quote": "An uncertain beginning does not require pretending to be fearless."
+  },
+  {
+    "date": "2027-05-16",
+    "quote": "A short session can end with a useful note for tomorrow."
+  },
+  {
+    "date": "2027-05-17",
+    "quote": "Document the surprise so the next person can spend time elsewhere."
+  },
+  {
+    "date": "2027-05-18",
+    "quote": "A tutorial can be a doorway without becoming your whole route."
+  },
+  {
+    "date": "2027-05-19",
+    "quote": "The user's confusion is a design question worth taking seriously."
+  },
+  {
+    "date": "2027-05-20",
+    "quote": "Learn the reason for one choice before collecting ten new tools."
+  },
+  {
+    "date": "2027-05-21",
+    "quote": "You can disagree with a choice while respecting the care behind it."
+  },
+  {
+    "date": "2027-05-22",
+    "quote": "Give the complicated decision another morning if you can."
+  },
+  {
+    "date": "2027-05-23",
+    "quote": "Take notes in words that will make sense to you next week."
+  },
+  {
+    "date": "2027-05-24",
+    "quote": "The work you repeat may be building judgment you cannot yet name."
+  },
+  {
+    "date": "2027-05-25",
+    "quote": "You may leave a role that no longer leaves enough room for you."
+  },
+  {
+    "date": "2027-05-26",
+    "quote": "Keep a record of the things that are no longer confusing."
+  },
+  {
+    "date": "2027-05-27",
+    "quote": "Leave enough energy for the people you want to come home to."
+  },
+  {
+    "date": "2027-05-28",
+    "quote": "Thank the person who catches the mistake before it reaches a user."
+  },
+  {
+    "date": "2027-05-29",
+    "quote": "Make the next choice from your needs, not from an imagined audience."
+  },
+  {
+    "date": "2027-05-30",
+    "quote": "Show what you tried; you need not prove you deserve help."
+  },
+  {
+    "date": "2027-05-31",
+    "quote": "A diagram can give your thoughts more room than another paragraph."
+  },
+  {
+    "date": "2027-06-01",
+    "quote": "A fresh attempt can use a smaller plan than the first one."
+  },
+  {
+    "date": "2027-06-02",
+    "quote": "Disagreement can be precise without becoming personal."
+  },
+  {
+    "date": "2027-06-03",
+    "quote": "Being wrong about the cause does not erase careful effort."
+  },
+  {
+    "date": "2027-06-04",
+    "quote": "Sometimes the kindest fix is a smaller, clearer question."
+  },
+  {
+    "date": "2027-06-05",
+    "quote": "Build enough structure to help, not enough to impress."
+  },
+  {
+    "date": "2027-06-06",
+    "quote": "A bug that returns may need a better question, not more blame."
+  },
+  {
+    "date": "2027-06-07",
+    "quote": "An unfamiliar codebase is easier to enter through one small task."
+  },
+  {
+    "date": "2027-06-08",
+    "quote": "You may restart with less ambition and more information."
+  },
+  {
+    "date": "2027-06-09",
+    "quote": "Preserve the behavior people rely on while improving how it works."
+  },
+  {
+    "date": "2027-06-10",
+    "quote": "Pause the lesson long enough to try the idea with your own hands."
+  },
+  {
+    "date": "2027-06-11",
+    "quote": "A question asked early can spare two people a tangled afternoon."
+  },
+  {
+    "date": "2027-06-12",
+    "quote": "An evening away from the problem can simply be an evening."
+  },
+  {
+    "date": "2027-06-13",
+    "quote": "A failed approach can tell you which question to ask next."
+  },
+  {
+    "date": "2027-06-14",
+    "quote": "Make the next useful action easier to find than the next distraction."
+  },
+  {
+    "date": "2027-06-15",
+    "quote": "The next attempt can be quieter and better informed than the last."
+  },
+  {
+    "date": "2027-06-16",
+    "quote": "Changing course is easier to trust when you name your reasons."
+  },
+  {
+    "date": "2027-06-17",
+    "quote": "When two options seem equal, name the cost of changing later."
+  },
+  {
+    "date": "2027-06-18",
+    "quote": "A rejected idea can leave your ability to have good ideas intact."
+  },
+  {
+    "date": "2027-06-19",
+    "quote": "The question in your margin may be tomorrow's best discovery."
+  },
+  {
+    "date": "2027-06-20",
+    "quote": "The work can welcome you back without a dramatic entrance."
+  },
+  {
+    "date": "2027-06-21",
+    "quote": "Ask which observation would make your current theory less likely."
+  },
+  {
+    "date": "2027-06-22",
+    "quote": "Try the unfamiliar task with a way to step back if you need one."
+  },
+  {
+    "date": "2027-06-23",
+    "quote": "Clarity is useful even when nobody notices how you achieved it."
+  },
+  {
+    "date": "2027-06-24",
+    "quote": "A useful exercise can be too small to impress anyone else."
+  },
+  {
+    "date": "2027-06-25",
+    "quote": "A calendar needs space for things that cannot be estimated."
+  },
+  {
+    "date": "2027-06-26",
+    "quote": "A good review can improve the code and preserve the conversation."
+  },
+  {
+    "date": "2027-06-27",
+    "quote": "A slower approach may let you notice what speed would skip."
+  },
+  {
+    "date": "2027-06-28",
+    "quote": "Inspect the value you received, not the one you hoped for."
+  },
+  {
+    "date": "2027-06-29",
+    "quote": "Ask for what would help instead of hoping someone will guess."
+  },
+  {
+    "date": "2027-06-30",
+    "quote": "A day off belongs to you even when inspiration fails to arrive."
+  },
+  {
+    "date": "2027-07-01",
+    "quote": "An error message is a starting point, not a personal label."
+  },
+  {
+    "date": "2027-07-02",
+    "quote": "Keep enough room in the plan for a discovery to change it."
+  },
+  {
+    "date": "2027-07-03",
+    "quote": "Write the name that will still make sense after the context fades."
+  },
+  {
+    "date": "2027-07-04",
+    "quote": "A stopping point can be chosen before everything is finished."
+  },
+  {
+    "date": "2027-07-05",
+    "quote": "Put the important decision where a reader is likely to look for it."
+  },
+  {
+    "date": "2027-07-06",
+    "quote": "You may work on one corner without solving the whole room."
+  },
+  {
+    "date": "2027-07-07",
+    "quote": "A helpful correction gives the learner somewhere to go next."
+  },
+  {
+    "date": "2027-07-08",
+    "quote": "A checklist can carry details that your attention should not have to."
+  },
+  {
+    "date": "2027-07-09",
+    "quote": "Let your plans become more realistic without calling them lesser."
+  },
+  {
+    "date": "2027-07-10",
+    "quote": "Courage can include asking someone to sit beside you while you try."
+  },
+  {
+    "date": "2027-07-11",
+    "quote": "Shrink the failing case until its moving parts are visible."
+  },
+  {
+    "date": "2027-07-12",
+    "quote": "Listen for the concern beneath a clumsy technical objection."
+  },
+  {
+    "date": "2027-07-13",
+    "quote": "Keep the evidence separate from your favorite explanation."
+  },
+  {
+    "date": "2027-07-14",
+    "quote": "The basics deserve another visit when your questions get deeper."
+  },
+  {
+    "date": "2027-07-15",
+    "quote": "Give the strange behavior a name you can search for later."
+  },
+  {
+    "date": "2027-07-16",
+    "quote": "An honest no can protect the yes you actually want to give."
+  },
+  {
+    "date": "2027-07-17",
+    "quote": "Build the part you can test before polishing the part you can show."
+  },
+  {
+    "date": "2027-07-18",
+    "quote": "You can be capable and still need a patient explanation."
+  },
+  {
+    "date": "2027-07-19",
+    "quote": "Your first contribution need not explain everything you can do."
+  },
+  {
+    "date": "2027-07-20",
+    "quote": "Remove the extra step that keeps making ordinary work harder."
+  },
+  {
+    "date": "2027-07-21",
+    "quote": "An ordinary question can reveal a gap everyone was stepping over."
+  },
+  {
+    "date": "2027-07-22",
+    "quote": "Ask whether someone wants advice before solving their problem."
+  },
+  {
+    "date": "2027-07-23",
+    "quote": "Let a friend's good news exist without measuring your own life."
+  },
+  {
+    "date": "2027-07-24",
+    "quote": "Stopping while you can still think clearly is a valid choice."
+  },
+  {
+    "date": "2027-07-25",
+    "quote": "Let a difficult concept be difficult without making it personal."
+  },
+  {
+    "date": "2027-07-26",
+    "quote": "Look for the first wrong turn, not just the loudest failure."
+  },
+  {
+    "date": "2027-07-27",
+    "quote": "Understanding may arrive unevenly; give it more than one visit."
+  },
+  {
+    "date": "2027-07-28",
+    "quote": "Keep a little space in the day for enjoying something ordinary."
+  },
+  {
+    "date": "2027-07-29",
+    "quote": "A careful deletion can improve what a clever addition could not."
+  },
+  {
+    "date": "2027-07-30",
+    "quote": "Treat your earlier work as the effort of someone still learning."
+  },
+  {
+    "date": "2027-07-31",
+    "quote": "Changing the schedule can be wiser than forcing the original plan."
+  },
+  {
+    "date": "2027-08-01",
+    "quote": "A teammate's hesitation may hold information worth waiting for."
+  },
+  {
+    "date": "2027-08-02",
+    "quote": "A changed ambition can reflect understanding rather than defeat."
+  },
+  {
+    "date": "2027-08-03",
+    "quote": "Leave the screen for a while without making rest another task."
+  },
+  {
+    "date": "2027-08-04",
+    "quote": "Practice saying what you mean in a room where you feel safe."
+  },
+  {
+    "date": "2027-08-05",
+    "quote": "Write down what changed before changing something else."
+  },
+  {
+    "date": "2027-08-06",
+    "quote": "Borrowing experience is part of learning to use your own."
+  },
+  {
+    "date": "2027-08-07",
+    "quote": "An uneven week can still contain moments of real care."
+  },
+  {
+    "date": "2027-08-08",
+    "quote": "Let the failing test narrow the question, not your confidence."
+  },
+  {
+    "date": "2027-08-09",
+    "quote": "Correct the detail without making the learner feel small."
+  },
+  {
+    "date": "2027-08-10",
+    "quote": "Let your own interests have a vote in what you choose next."
+  },
+  {
+    "date": "2027-08-11",
+    "quote": "Describe what you expected; the difference is worth studying."
+  },
+  {
+    "date": "2027-08-12",
+    "quote": "A reasonable next step does not need a dramatic mood behind it."
+  },
+  {
+    "date": "2027-08-13",
+    "quote": "You are allowed to outgrow a goal you once worked hard to reach."
+  },
+  {
+    "date": "2027-08-14",
+    "quote": "That awkward test case may save someone a confusing morning."
+  },
+  {
+    "date": "2027-08-15",
+    "quote": "Return to the question with room for a different answer."
+  },
+  {
+    "date": "2027-08-16",
+    "quote": "A good comment preserves the reason the obvious route was avoided."
+  },
+  {
+    "date": "2027-08-17",
+    "quote": "Give credit with the same precision you give technical corrections."
+  },
+  {
+    "date": "2027-08-18",
+    "quote": "Set a goal that leaves room for the day to be a human day."
+  },
+  {
+    "date": "2027-08-19",
+    "quote": "Good craft includes noticing when the extra detail distracts."
+  },
+  {
+    "date": "2027-08-20",
+    "quote": "The pace that lets you return is worth paying attention to."
+  },
+  {
+    "date": "2027-08-21",
+    "quote": "The notification can wait while you finish talking to a friend."
+  },
+  {
+    "date": "2027-08-22",
+    "quote": "You can move forward without announcing a whole new beginning."
+  },
+  {
+    "date": "2027-08-23",
+    "quote": "There are good reasons to log off that never appear in a report."
+  },
+  {
+    "date": "2027-08-24",
+    "quote": "Give your tools a little care before asking more of your effort."
+  },
+  {
+    "date": "2027-08-25",
+    "quote": "Progress can be the moment you finally describe what is hard."
+  },
+  {
+    "date": "2027-08-26",
+    "quote": "You can repair a mistake without rehearsing it all evening."
+  },
+  {
+    "date": "2027-08-27",
+    "quote": "One confirmed fact can steady a whole afternoon of guesses."
+  },
+  {
+    "date": "2027-08-28",
+    "quote": "You do not need to earn a walk by finishing one more thing."
+  },
+  {
+    "date": "2027-08-29",
+    "quote": "A closed door can hurt without becoming a verdict on your future."
+  },
+  {
+    "date": "2027-08-30",
+    "quote": "A shared problem need not become a contest over who is right."
+  },
+  {
+    "date": "2027-08-31",
+    "quote": "The log is offering evidence, not a review of your ability."
+  },
+  {
+    "date": "2027-09-01",
+    "quote": "A gentle evening is a worthwhile plan all on its own."
+  },
+  {
+    "date": "2027-09-02",
+    "quote": "One small repair can be enough to ask of this afternoon."
+  },
+  {
+    "date": "2027-09-03",
+    "quote": "Listen for what the other person is trying to protect."
+  },
+  {
+    "date": "2027-09-04",
+    "quote": "There is room for pride in work nobody thought to praise."
+  },
+  {
+    "date": "2027-09-05",
+    "quote": "Name the part that improved, even if the whole is unfinished."
+  },
+  {
+    "date": "2027-09-06",
+    "quote": "Leave some of the day unmeasured and entirely your own."
+  },
+  {
+    "date": "2027-09-07",
+    "quote": "Test the quiet path as carefully as the impressive demonstration."
+  },
+  {
+    "date": "2027-09-08",
+    "quote": "Curiosity needs room to wander, not a deadline for every answer."
+  },
+  {
+    "date": "2027-09-09",
+    "quote": "The simplest design still deserves a thoughtful test."
+  },
+  {
+    "date": "2027-09-10",
+    "quote": "Remember the person who will use this on a frustrating day."
+  },
+  {
+    "date": "2027-09-11",
+    "quote": "Finding the limit of a fix is part of making it trustworthy."
+  },
+  {
+    "date": "2027-09-12",
+    "quote": "It is fine to build a good week out of unremarkable days."
+  },
+  {
+    "date": "2027-09-13",
+    "quote": "Stop before frustration becomes the only voice in the room."
+  },
+  {
+    "date": "2027-09-14",
+    "quote": "An invitation is warmer when declining it is genuinely allowed."
+  },
+  {
+    "date": "2027-09-15",
+    "quote": "A skill can grow through short visits spread across a busy week."
+  },
+  {
+    "date": "2027-09-16",
+    "quote": "Choose a risk whose cost you can carry without losing your footing."
+  },
+  {
+    "date": "2027-09-17",
+    "quote": "Choose the explanation you can still follow after a long day."
+  },
+  {
+    "date": "2027-09-18",
+    "quote": "You can want a different life without rejecting the one you lived."
+  },
+  {
+    "date": "2027-09-19",
+    "quote": "Notice the careful work that made your own task easier."
+  },
+  {
+    "date": "2027-09-20",
+    "quote": "A project can grow in usefulness without growing in size."
+  },
+  {
+    "date": "2027-09-21",
+    "quote": "A good question need not arrive in polished language."
+  },
+  {
+    "date": "2027-09-22",
+    "quote": "Give the habit a shape that survives an ordinary busy Tuesday."
+  },
+  {
+    "date": "2027-09-23",
+    "quote": "Choose a useful stopping point before the polish becomes endless."
+  },
+  {
+    "date": "2027-09-24",
+    "quote": "Review the decision with the knowledge you had at the time."
+  },
+  {
+    "date": "2027-09-25",
+    "quote": "Make the common mistake easier to recover from, not just harder."
+  },
+  {
+    "date": "2027-09-26",
+    "quote": "Measure today's task against today's capacity, not yesterday's."
+  },
+  {
+    "date": "2027-09-27",
+    "quote": "You can admit the cause is unclear and still investigate well."
+  },
+  {
+    "date": "2027-09-28",
+    "quote": "Being tired is information worth including in today's plan."
+  },
+  {
+    "date": "2027-09-29",
+    "quote": "A tiny improvement can be useful without becoming a daily rule."
+  },
+  {
+    "date": "2027-09-30",
+    "quote": "Leave room for someone to explain before supplying their reason."
+  },
+  {
+    "date": "2027-10-01",
+    "quote": "A reliable fix deserves time to prove itself in a small test."
+  },
+  {
+    "date": "2027-10-02",
+    "quote": "Make the meeting safer for the person who needs time to speak."
+  },
+  {
+    "date": "2027-10-03",
+    "quote": "Trace one value gently through the places it has been."
+  },
+  {
+    "date": "2027-10-04",
+    "quote": "Leave a reason beside the decision that was hard to make."
+  },
+  {
+    "date": "2027-10-05",
+    "quote": "An unfinished project can still contain things you learned."
+  },
+  {
+    "date": "2027-10-06",
+    "quote": "Check in with the person, not just the status of their task."
+  },
+  {
+    "date": "2027-10-07",
+    "quote": "A smaller change is often easier to explain and safer to review."
+  },
+  {
+    "date": "2027-10-08",
+    "quote": "Knowing a tool's limits is as useful as knowing its features."
+  },
+  {
+    "date": "2027-10-09",
+    "quote": "Apply with an honest account of what you know and want to learn."
+  },
+  {
+    "date": "2027-10-10",
+    "quote": "A readable solution gives the next person somewhere to begin."
+  },
+  {
+    "date": "2027-10-11",
+    "quote": "Being new is a circumstance, not a permanent description of you."
+  },
+  {
+    "date": "2027-10-12",
+    "quote": "Your attention has limits; your worth is not one of them."
+  },
+  {
+    "date": "2027-10-13",
+    "quote": "Allow the first version to solve a smaller, honest problem."
+  },
+  {
+    "date": "2027-10-14",
+    "quote": "Spend some care on the life that holds your working hours."
+  },
+  {
+    "date": "2027-10-15",
+    "quote": "Rest is allowed even when the task list still has opinions."
+  },
+  {
+    "date": "2027-10-16",
+    "quote": "Try a different explanation before deciding you cannot learn it."
+  },
+  {
+    "date": "2027-10-17",
+    "quote": "Kindness can be a clear answer instead of an indefinite maybe."
+  },
+  {
+    "date": "2027-10-18",
+    "quote": "The life you want may require fewer promises, not bigger ones."
+  },
+  {
+    "date": "2027-10-19",
+    "quote": "Ask for a concrete example when the explanation stays abstract."
+  },
+  {
+    "date": "2027-10-20",
+    "quote": "Notice what the mistake revealed about the process around it."
+  },
+  {
+    "date": "2027-10-21",
+    "quote": "Not seeing the pattern yet is a reason to gather another example."
+  },
+  {
+    "date": "2027-10-22",
+    "quote": "Begin again by reading the note your past self left behind."
+  }
+]
