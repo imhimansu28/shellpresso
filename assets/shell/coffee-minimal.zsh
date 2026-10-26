@@ -1,6 +1,6 @@
 # Opt-in, session-only Powerlevel10k profile. Never writes user configuration.
 # Palette indices follow the terminal's selected light/dark coding theme.
-(( $+functions[p10k] )) || return 0
+(( ${+functions[p10k]} )) || return 0
 () {
   emulate -L zsh -o extended_glob
   unset -m 'POWERLEVEL9K_*~POWERLEVEL9K_GITSTATUS_DIR'

@@ -1,8 +1,9 @@
 # User startup has finished, compinit is available, and the first precmd has not
 # run yet. zsh-autosuggestions binds widgets on that first precmd; modern syntax
 # highlighting uses ZLE hooks. Don't replace an existing fzf-tab installation.
-if (( ! $+functions[enable-fzf-tab] )); then
-  if (( $+commands[fzf] && $+functions[compdef] )); then
+# ${+name[key]} (not $+name[key]) also parses under a user's ksh_arrays option.
+if (( ! ${+functions[enable-fzf-tab]} )); then
+  if (( ${+commands[fzf]} && ${+functions[compdef]} )); then
     () {
       emulate -L zsh
       source "$__spr_root/fzf-tab/fzf-tab.zsh"

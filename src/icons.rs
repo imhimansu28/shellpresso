@@ -109,7 +109,7 @@ pub fn spotify_brand(full: bool) -> Svg {
     let (width, height) = if full {
         (100., 100. * 225.25 / 823.46)
     } else {
-        (24., 24. * 225.25 / 236.05)
+        (20., 20. * 225.25 / 236.05)
     };
     svg()
         .data(data)
@@ -117,7 +117,7 @@ pub fn spotify_brand(full: bool) -> Svg {
         .h(px(height))
         .flex_shrink_0()
         .bg(rgb(0x000000))
-        .rounded(px(if full { 3. } else { 12. }))
+        .rounded(px(if full { 3. } else { 10. }))
         // GPUI draws SVGs as alpha masks, so explicitly retain the asset's green.
         .text_color(rgb(0x1ed760))
 }

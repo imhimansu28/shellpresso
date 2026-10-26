@@ -54,7 +54,11 @@ pub enum Command {
     Restore {
         client_id: String,
     },
-    Disconnect,
+    /// `client_id` is the UI's saved account, so a credential left behind by a
+    /// failed deletion can still be removed after the app restarts.
+    Disconnect {
+        client_id: String,
+    },
     Refresh,
     /// `playing` is the current state: true pauses, false resumes.
     Toggle {
@@ -68,14 +72,20 @@ pub enum Command {
 
 #[derive(Debug, Clone)]
 pub enum Event {
-    Connecting,
+    /// `browser` is true for an interactive login, false for a silent restore.
+    Connecting {
+        browser: bool,
+    },
     Connected,
     Playback(Option<Playback>),
     /// In-memory authority is cleared; credential deletion is still pending.
     /// The UI must remain opted out and allow Disconnect to retry after an error.
     Stopped,
-    /// No saved credential remains for the account (including an absent credential).
-    Disconnected,
+    /// No saved credential remains for the account. `removed` is false when a
+    /// restore simply found no saved login.
+    Disconnected {
+        removed: bool,
+    },
     Error {
         message: String,
         retry_after: Option<Duration>,
@@ -277,7 +287,12 @@ impl Worker {
 
     fn handle(&mut self, command: Command, commands: &Receiver<Command>) -> Result<()> {
         match command {
-            Command::Disconnect => self.disconnect(),
+            Command::Disconnect { client_id } => {
+                if self.account.is_none() && valid_client_id(&client_id) {
+                    self.account = Some(client_id);
+                }
+                self.disconnect()
+            }
             Command::Connect { client_id } => self.connect(client_id, commands),
             Command::Restore { client_id } => self.restore(client_id),
             command => {
@@ -327,7 +342,7 @@ impl Worker {
         }
     }
 
-    fn prepare_account(&mut self, client_id: String) -> Result<()> {
+    fn prepare_account(&mut self, client_id: String, browser: bool) -> Result<()> {
         if !valid_client_id(&client_id) {
             return Err(
                 "Enter the 32-character Spotify developer Client ID (not a client secret).".into(),
@@ -341,12 +356,12 @@ impl Worker {
         self.refresh = None;
         self.reconnect_required = false;
         // Do not clear Retry-After by reconnecting/restoring the same controller.
-        self.emit(Event::Connecting);
+        self.emit(Event::Connecting { browser });
         Ok(())
     }
 
     fn restore(&mut self, client_id: String) -> Result<()> {
-        self.prepare_account(client_id)?;
+        self.prepare_account(client_id, false)?;
         let account = self.account.as_deref().unwrap();
         let mut legacy = false;
         let bytes = match get_generic_password(SERVICE, account) {
@@ -359,7 +374,7 @@ impl Worker {
         let bytes = match bytes {
             Ok(bytes) => bytes,
             Err(error) if error.code() == ITEM_NOT_FOUND => {
-                self.emit(Event::Disconnected);
+                self.emit(Event::Disconnected { removed: false });
                 return Ok(());
             }
             Err(_) => return Err(
@@ -376,7 +391,11 @@ impl Worker {
         // A successful refresh re-saves the token under SERVICE; only then drop
         // the pre-rename copy, so an offline launch never loses the login.
         self.ensure_access()?;
-        if legacy && let Some(account) = &self.account {
+        // accept_token skips saving once shutdown starts; keep the old copy then.
+        if legacy
+            && !self.stopped()
+            && let Some(account) = &self.account
+        {
             let _ = delete_credential(LEGACY_SERVICE, account);
         }
         if self.stopped() {
@@ -387,7 +406,14 @@ impl Worker {
     }
 
     fn connect(&mut self, client_id: String, commands: &Receiver<Command>) -> Result<()> {
-        self.prepare_account(client_id)?;
+        // A pending Retry-After would reject the code exchange only after the
+        // user approved in the browser, wasting the single-use code.
+        if let Some(backoff) = &self.backoff
+            && backoff.remaining().is_some()
+        {
+            return Err(backoff.message.clone());
+        }
+        self.prepare_account(client_id, true)?;
         let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 43821))
             .map_err(|_| "Spotify login needs loopback port 43821; it is unavailable. Close the conflicting login and retry.")?;
         listener
@@ -412,7 +438,7 @@ impl Worker {
             // an authorization callback. Other commands are not queued for playback.
             while let Ok(command) = commands.try_recv() {
                 match command {
-                    Command::Disconnect => {
+                    Command::Disconnect { .. } => {
                         drop(listener);
                         self.disconnect()?;
                         return Ok(());
@@ -425,8 +451,10 @@ impl Worker {
                 }
             }
             match listener.accept() {
-                Ok((mut stream, peer)) => {
-                    if !peer.ip().is_loopback() {
+                Ok((mut stream, _)) => {
+                    // macOS sockets inherit the listener's non-blocking mode, which
+                    // would make read_callback's timeouts spin instead of wait.
+                    if stream.set_nonblocking(false).is_err() {
                         continue;
                     }
                     let callback = read_callback(&mut stream, &state, &self.shutdown);
@@ -495,7 +523,7 @@ impl Worker {
             return Ok(true);
         }
         while let Ok(command) = commands.try_recv() {
-            if matches!(command, Command::Disconnect) {
+            if matches!(command, Command::Disconnect { .. }) {
                 self.disconnect()?;
                 return Ok(true);
             }
@@ -539,7 +567,7 @@ impl Worker {
             delete(account)?;
         }
         self.account = None;
-        self.emit(Event::Disconnected);
+        self.emit(Event::Disconnected { removed: true });
         Ok(())
     }
 
@@ -744,7 +772,8 @@ impl Worker {
         if self.stopped() {
             return Ok(());
         }
-        let response = self.player_request(Method::GET, "")?;
+        // Without additional_types, Spotify reports podcast episodes as item: null.
+        let response = self.player_request(Method::GET, "?additional_types=track,episode")?;
         let status = response.status().as_u16();
         self.check_status(status, response.headers(), false)?;
         let body = if status == 204 {
@@ -1078,7 +1107,9 @@ mod tests {
                 client_id: "a".repeat(32),
             },
             Command::Refresh,
-            Command::Disconnect,
+            Command::Disconnect {
+                client_id: "a".repeat(32),
+            },
         ] {
             assert!(spotify.send(command).is_err());
         }
@@ -1264,7 +1295,7 @@ mod tests {
             assert!(worker.backoff.is_none());
             // Account preparation is the no-I/O portion of explicit login. Its
             // subsequent token exchange must not hit the old backoff gate.
-            worker.prepare_account("a".repeat(32)).unwrap();
+            worker.prepare_account("a".repeat(32), true).unwrap();
             assert!(!worker.reconnect_required);
             assert!(worker.backoff.is_none());
             assert!(worker.client.is_none());
@@ -1278,7 +1309,7 @@ mod tests {
             let mut headers = reqwest::header::HeaderMap::new();
             headers.insert(RETRY_AFTER, "120".parse().unwrap());
             let original = worker.check_status(status, &headers, true).unwrap_err();
-            worker.prepare_account("a".repeat(32)).unwrap();
+            worker.prepare_account("a".repeat(32), true).unwrap();
             assert!(!worker.reconnect_required);
             // This returns at the actual token-request gate, before HTTP setup.
             assert!(
@@ -1290,7 +1321,7 @@ mod tests {
         }
         let mut worker = offline_worker();
         worker.defer_retry("network fixture".into(), Duration::from_secs(5));
-        worker.prepare_account("a".repeat(32)).unwrap();
+        worker.prepare_account("a".repeat(32), true).unwrap();
         assert!(
             worker
                 .token_request(&[])
@@ -1327,7 +1358,11 @@ mod tests {
                     Err("fixture exchange failed".into())
                 }
             });
-            controller.send(Command::Disconnect).unwrap();
+            controller
+                .send(Command::Disconnect {
+                    client_id: String::new(),
+                })
+                .unwrap();
             release.send(()).unwrap();
             worker
                 .finish_authorization(response.join().unwrap(), &commands)
@@ -1338,7 +1373,7 @@ mod tests {
             assert!(worker.client.is_none());
             assert!(matches!(
                 controller.drain().as_slice(),
-                [Event::Stopped, Event::Disconnected]
+                [Event::Stopped, Event::Disconnected { removed: true }]
             ));
         }
     }
@@ -1415,7 +1450,7 @@ mod tests {
                 .drain(..)
                 .collect::<Vec<_>>()
                 .as_slice(),
-            [Event::Stopped, Event::Disconnected]
+            [Event::Stopped, Event::Disconnected { removed: true }]
         ));
         assert!(worker.client.is_none());
     }

@@ -8,11 +8,11 @@ mod store;
 mod terminal;
 
 fn main() {
-    if std::env::args().any(|a| a == "--version") {
+    if std::env::args_os().any(|a| a == "--version") {
         println!("shellpresso {}", env!("CARGO_PKG_VERSION"));
         return;
     }
-    if std::env::args().any(|a| a == "--smoke-test")
+    if std::env::args_os().any(|a| a == "--smoke-test")
         && let Err(error) = prepare_smoke_sandbox()
     {
         eprintln!("Run scripts/smoke.sh for isolated smoke testing: {error:#}");
@@ -173,7 +173,7 @@ vim.defer_fn(function() vim.cmd('qa!') end, 15000)
 /// message is passed as an argument, never interpolated into AppleScript.
 pub fn fatal(message: &str) -> ! {
     eprintln!("shellpresso: {message}");
-    if !std::env::args().any(|a| a == "--smoke-test") {
+    if !std::env::args_os().any(|a| a == "--smoke-test") {
         let _ = std::process::Command::new("/usr/bin/osascript")
             .args([
                 "-e",

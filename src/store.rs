@@ -62,7 +62,8 @@ impl History {
         Ok(())
     }
     pub fn recent(&self, query: &str) -> Result<Vec<HistoryEntry>> {
-        // Match aliases: Rust Unicode lowercase, not SQLite's ASCII-only lower().
+        // Same case rule as the alias search: Rust Unicode lowercase, not
+        // SQLite's ASCII-only lower().
         // Filter before limiting so older matches are not hidden by recent rows.
         let query = query.to_lowercase();
         let mut stmt = self.db.prepare("SELECT command,cwd,started_at,duration,exit_code FROM commands ORDER BY started_at DESC")?;

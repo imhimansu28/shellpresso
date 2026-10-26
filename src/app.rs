@@ -31,7 +31,6 @@ actions!(
         NewSession,
         CloseSession,
         Split,
-        CloseDrawer,
         Quit,
         NextSession,
         PreviousSession,
@@ -187,7 +186,7 @@ impl Workspace {
             .tempfile()?;
         watermark.write_all(include_bytes!("../assets/terminal-watermark.png"))?;
         watermark.flush()?;
-        let isolated = std::env::args().any(|a| a == "--smoke-test");
+        let isolated = std::env::args_os().any(|a| a == "--smoke-test");
         let mut this = Self {
             settings,
             history,
@@ -977,6 +976,15 @@ impl Workspace {
             }
             return;
         }
+        // An exited tab (e.g. Neovim after :q) has nothing left to lose.
+        if self
+            .sessions
+            .iter()
+            .any(|s| s.id == id && !s.terminal.read(cx).is_alive())
+        {
+            self.remove_session(&id, window, cx);
+            return;
+        }
         self.confirming = true;
         let response = window.prompt(
             PromptLevel::Warning,
@@ -1608,8 +1616,10 @@ impl Workspace {
                             ),
                         )
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.settings.line_adjust = if this.settings.line_adjust >= 3 {
-                                -2
+                            let range = settings::LINE_ADJUST;
+                            this.settings.line_adjust = if this.settings.line_adjust >= *range.end()
+                            {
+                                *range.start()
                             } else {
                                 this.settings.line_adjust + 1
                             };
@@ -2010,7 +2020,7 @@ impl Workspace {
                         SettingsGroup::Privacy,
                         "Privacy & files",
                         if self.settings.history_enabled {
-                            "App history on · read-only Org tasks"
+                            "App history on · view-only Org sidebar"
                         } else {
                             "App history off · zsh history unchanged"
                         }
@@ -2255,7 +2265,7 @@ impl Render for Workspace {
                                         .child(store::duration(start.elapsed().as_secs_f64())),
                                 )
                             })
-                            .when(!session.terminal.read(cx).is_alive(), |d| {
+                            .when(session.exited, |d| {
                                 d.child(
                                     div()
                                         .flex_shrink_0()
@@ -2523,9 +2533,6 @@ impl Render for Workspace {
                     cx,
                 );
             }))
-            .on_action(cx.listener(|this, _: &CloseDrawer, w, cx| {
-                this.close_drawer(w, cx);
-            }))
             .on_action(cx.listener(|this, _: &LargerFont, _, cx| this.adjust_font(1., cx)))
             .on_action(cx.listener(|this, _: &SmallerFont, _, cx| this.adjust_font(-1., cx)))
             .on_action(cx.listener(|this, _: &Quit, w, cx| {
@@ -2559,7 +2566,7 @@ impl Workspace {
             ),
             (
                 "Toggle task sidebar",
-                "Read-only Org tasks · Cmd+B",
+                "View-only Org tasks · Cmd+B",
                 PaletteAction::Tasks,
             ),
             (
@@ -2714,7 +2721,7 @@ impl Workspace {
     }
 
     fn music_request(&mut self, command: MusicCommand, cx: &mut Context<Self>) {
-        if matches!(command, MusicCommand::Disconnect) {
+        if matches!(command, MusicCommand::Disconnect { .. }) {
             self.begin_music_disconnect();
         } else if self.music_disconnect_pending {
             return;
@@ -2734,7 +2741,7 @@ impl Workspace {
             return;
         }
         if (self.music_busy || self.music_retry_remaining().is_some())
-            && !matches!(command, MusicCommand::Disconnect)
+            && !matches!(command, MusicCommand::Disconnect { .. })
         {
             return;
         }
@@ -2789,7 +2796,7 @@ impl Workspace {
         if self.music_disconnect_pending
             && matches!(
                 event,
-                MusicEvent::Connecting | MusicEvent::Connected | MusicEvent::Playback(_)
+                MusicEvent::Connecting { .. } | MusicEvent::Connected | MusicEvent::Playback(_)
             )
         {
             return;
@@ -2797,9 +2804,14 @@ impl Workspace {
         self.music_error = matches!(event, MusicEvent::Error { .. });
         self.music_retry = None;
         match event {
-            MusicEvent::Connecting => {
+            MusicEvent::Connecting { browser } => {
                 self.music_busy = true;
-                self.music_status = "Approve access in your browser. You can cancel below.".into();
+                self.music_status = if browser {
+                    "Approve access in your browser. You can cancel below."
+                } else {
+                    "Restoring your saved Spotify login…"
+                }
+                .into();
             }
             MusicEvent::Connected => {
                 self.music_connected = true;
@@ -2827,13 +2839,18 @@ impl Workspace {
                 .into();
             }
             MusicEvent::Stopped => self.begin_music_disconnect(),
-            MusicEvent::Disconnected => {
+            MusicEvent::Disconnected { removed } => {
                 self.music_disconnect_pending = false;
                 self.music_connected = false;
                 self.music_busy = false;
                 self.playback = None;
                 self.settings.spotify_enabled = false;
-                self.music_status = "Disconnected. Saved Spotify credentials removed.".into();
+                self.music_status = if removed {
+                    "Disconnected. Saved Spotify credentials removed."
+                } else {
+                    "No saved Spotify login on this Mac. Connect again to use the player."
+                }
+                .into();
                 self.save_settings();
             }
             MusicEvent::Error {
@@ -2971,7 +2988,7 @@ impl Workspace {
                     .overflow_hidden()
                     .aria_label(format!("Spotify: {title}. {detail}. Open Spotify controls"))
                     .gap(px(6.))
-                    .child(crate::icons::spotify_brand(false).w(px(20.)).h(px(19.)))
+                    .child(crate::icons::spotify_brand(false))
                     .child(
                         div()
                             .flex_1()
@@ -3160,10 +3177,13 @@ impl Workspace {
                 .child(self.button("spotify-connect", "Connect Spotify Premium").on_click(cx.listener(|this, _, _, cx| this.connect_music(cx))))
                 .child(div().text_size(px(11.)).text_color(rgb(c.muted)).child("The app owner needs Premium. Add your Spotify account to the app's allowed users. Cmd+A clears the Client ID field."));
         }
+        // A saved Client ID may still have a Keychain login left by a failed
+        // deletion in an earlier launch, so removal stays reachable.
         if self.music_connected
             || self.music_busy
             || self.settings.spotify_enabled
             || self.music_disconnect_pending
+            || !self.settings.spotify_client_id.is_empty()
         {
             panel = panel.child(
                 self.button(
@@ -3172,13 +3192,16 @@ impl Workspace {
                         "Cancel / disconnect"
                     } else if self.music_disconnect_pending {
                         "Retry removing saved credentials"
-                    } else {
+                    } else if self.music_connected || self.settings.spotify_enabled {
                         "Disconnect Spotify"
+                    } else {
+                        "Remove saved Spotify login"
                     },
                 )
-                .on_click(
-                    cx.listener(|this, _, _, cx| this.music_request(MusicCommand::Disconnect, cx)),
-                ),
+                .on_click(cx.listener(|this, _, _, cx| {
+                    let client_id = this.settings.spotify_client_id.clone();
+                    this.music_request(MusicCommand::Disconnect { client_id }, cx)
+                })),
             );
         }
         panel.child(div().mt_2().text_size(px(10.)).text_color(rgb(c.muted)).child("Spotify is optional. Credentials stay in macOS Keychain; terminal commands and tasks are never sent to Spotify. This is a remote control, not an audio player or downloader.")).into_any_element()
@@ -3402,7 +3425,7 @@ pub fn run() -> Result<()> {
         let result = cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
-                focus: !std::env::args().any(|a| a == "--smoke-test"),
+                focus: !std::env::args_os().any(|a| a == "--smoke-test"),
                 titlebar: Some(TitlebarOptions {
                     title: Some("shellpresso".into()),
                     ..Default::default()
@@ -3427,12 +3450,12 @@ pub fn run() -> Result<()> {
                             .unwrap_or(true)
                     });
                     view.focus_terminal(window, cx);
-                    if std::env::args().any(|a| a == "--smoke-test") {
+                    if std::env::args_os().any(|a| a == "--smoke-test") {
                         let entity = cx.entity();
                         smoke::start_smoke(&entity, window, cx);
                     }
                 });
-                if !std::env::args().any(|a| a == "--smoke-test") {
+                if !std::env::args_os().any(|a| a == "--smoke-test") {
                     cx.activate(true);
                 }
             }

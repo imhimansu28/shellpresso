@@ -25,7 +25,7 @@
 use anyhow::{Context, Result, ensure};
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 use tempfile::TempDir;
 
@@ -140,25 +140,17 @@ impl SessionBridge {
                 &directory.path().join("coffee-minimal.zsh"),
                 include_str!("../assets/shell/coffee-minimal.zsh"),
             )?;
-            fs::create_dir(directory.path().join("prompt-cache"))?;
-            fs::set_permissions(
-                directory.path().join("prompt-cache"),
-                fs::Permissions::from_mode(0o700),
-            )?;
+            create_private_dir(&directory.path().join("prompt-cache"))?;
         }
         if fuzzy_completion {
             write_private(
                 &directory.path().join("fuzzy-tab.zsh"),
                 include_str!("../assets/shell/fuzzy-tab.zsh"),
             )?;
+            let plugin = directory.path().join("fzf-tab");
+            create_private_dir(&plugin.join("lib/zsh-ls-colors"))?;
             for (name, contents) in FZF_TAB_FILES {
-                let path = directory.path().join("fzf-tab").join(name);
-                fs::create_dir_all(path.parent().expect("plugin parent"))?;
-                fs::set_permissions(
-                    path.parent().expect("plugin parent"),
-                    fs::Permissions::from_mode(0o700),
-                )?;
-                write_private(&path, contents)?;
+                write_private(&plugin.join(name), contents)?;
             }
         }
         // Our custom launcher bypasses Ghostty's automatic shell detection.
@@ -235,6 +227,15 @@ impl SessionBridge {
         aliases.sort_by(|left, right| left.0.cmp(&right.0));
         Ok(aliases)
     }
+}
+
+/// Creates `path` and any missing parents as owner-only directories.
+fn create_private_dir(path: &Path) -> Result<()> {
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(path)?;
+    Ok(())
 }
 
 fn write_private(path: &Path, contents: &str) -> Result<()> {
@@ -355,6 +356,14 @@ fn startup_wrapper(root: &str, name: &str) -> String {
            builtin unset ZDOTDIR\n\
          fi\n",
     );
+    // macOS /etc/zshrc runs while ZDOTDIR is our session dir and defaults
+    // HISTFILE to ${ZDOTDIR:-$HOME}/.zsh_history. Point it back at the user's
+    // real location before their files run, or history would vanish with the tab.
+    script.push_str(
+        "if [[ ${HISTFILE-} == \"$__spr_root\"/* ]]; then\n\
+           HISTFILE=${ZDOTDIR:-$HOME}/${HISTFILE:t}\n\
+         fi\n",
+    );
     if name == ".zshrc" {
         // P10k caches its profile outside .p10k.zsh. Isolate startup caches so
         // our app-only profile never replaces another terminal's instant prompt.
@@ -463,7 +472,9 @@ function __spr_preexec {
     __spr_active=0
     # $1 is the command just accepted by zsh, never a historical fc entry.
     [[ -z $1 ]] && return 0
-    if [[ $1 == ' '* || $1 == *$'\0'* || ${#1} -gt 65536 ]]; then
+    # Leading-space commands and the user's HISTORY_IGNORE pattern are private.
+    if [[ $1 == ' '* || $1 == *$'\0'* || ${#1} -gt 65536 ||
+          ( -n ${HISTORY_IGNORE-} && ${1%$'\n'} == ${~HISTORY_IGNORE} ) ]]; then
         # Never put private text in the event file or a Finished/history event.
         # The generic Started decoded from P protects insertion until Ready/exit.
         __spr_command='' __spr_cwd='' __spr_started=0
@@ -804,6 +815,116 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn history_ignore_commands_stay_private() {
+        let home = tempfile::tempdir().unwrap();
+        fs::write(
+            home.path().join(".zshrc"),
+            "unsetopt global_rcs\nPS1=''\nHISTORY_IGNORE='(true ignored*)'\n",
+        )
+        .unwrap();
+        let mut bridge = SessionBridge::new(false, false).unwrap();
+        let mut launch = Command::new("/bin/sh");
+        unsafe {
+            launch.pre_exec(|| {
+                if setsid() == -1 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+        let mut child = launch
+            .args(["-c", &bridge.command()])
+            .env_clear()
+            .env("HOME", home.path())
+            .env("PATH", "/usr/bin:/bin")
+            .env("TERM", "dumb")
+            .current_dir(home.path())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut input = child.stdin.take().unwrap();
+        writeln!(input, "true ignored-secret").unwrap();
+        writeln!(input, "true visible").unwrap();
+        writeln!(input, "exit").unwrap();
+        drop(input);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while child.try_wait().unwrap().is_none() {
+            if Instant::now() >= deadline {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("isolated zsh did not exit");
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        let events = bridge.poll().unwrap();
+        assert!(events.iter().any(|event| matches!(event,
+            ShellEvent::Finished { command, .. } if command == "true visible")));
+        assert!(!events.iter().any(|event| match event {
+            ShellEvent::Started { command, .. } | ShellEvent::Finished { command, .. } =>
+                command.contains("ignored-secret"),
+            _ => false,
+        }));
+    }
+
+    #[test]
+    fn global_zshrc_default_history_stays_in_the_users_home() {
+        // macOS /etc/zshrc defaults HISTFILE from ZDOTDIR, which is our session
+        // dir at that moment. Other tests disable global rcs and can't see this.
+        if !fs::read_to_string("/etc/zshrc").is_ok_and(|rc| rc.contains("HISTFILE=")) {
+            return;
+        }
+        let home = tempfile::tempdir().unwrap();
+        let seen = home.path().join("histfile");
+        fs::write(
+            home.path().join(".zshrc"),
+            format!(
+                "print -r -- \"$HISTFILE\" > {}\n",
+                quote(seen.to_str().unwrap())
+            ),
+        )
+        .unwrap();
+        let bridge = SessionBridge::new(false, false).unwrap();
+        let mut launch = Command::new("/bin/sh");
+        // As above: a new session keeps zsh off the test runner's terminal.
+        unsafe {
+            launch.pre_exec(|| {
+                if setsid() == -1 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+        let mut child = launch
+            .args(["-c", &bridge.command()])
+            .env_clear()
+            .env("HOME", home.path())
+            .env("PATH", "/usr/bin:/bin")
+            .env("TERM", "dumb")
+            .current_dir(home.path())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        writeln!(child.stdin.take().unwrap(), "exit").unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while child.try_wait().unwrap().is_none() {
+            if Instant::now() >= deadline {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("isolated zsh did not exit");
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(
+            fs::read_to_string(&seen).unwrap().trim(),
+            home.path().join(".zsh_history").to_str().unwrap()
+        );
     }
 
     #[test]

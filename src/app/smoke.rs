@@ -1506,7 +1506,7 @@ async fn smoke_productivity(
                 && this.music_status == "Fixture Keychain deletion failed",
             "failed credential deletion restored playback or startup opt-in"
         );
-        this.apply_music_event(MusicEvent::Disconnected);
+        this.apply_music_event(MusicEvent::Disconnected { removed: true });
         anyhow::ensure!(
             !this.music_disconnect_pending,
             "successful cleanup left Disconnect pending"

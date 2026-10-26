@@ -10,6 +10,8 @@ The macOS shim exposes Ghostty binding_action through its existing surface owner
 
 A separate macOS paste-approval helper presents NSAlert only when the app clipboard policy explicitly requests it. It rejects non-main-thread calls and does not approve OSC clipboard reads/writes.
 
+Paste confirmations are deferred: `runtime_confirm_read_clipboard` copies the text and completes Ghostty's pending request from a later main-queue block. Ghostty invokes that callback inside the embedder's key/tick handling; running the modal there let GPUI's queued main-thread tasks re-borrow its `RefCell` app state during the alert's run loop and abort. Surfaces get a monotonically increasing id in a main-thread registry, so a request whose tab closed meanwhile is dropped and never touches freed memory. Clipboard read/write policy decisions stay synchronous (they never show UI).
+
 ## Multiline prompt resize fix
 
 `src/terminal/Screen.zig` tracks the original OSC 133 prompt-start pin before
@@ -63,3 +65,5 @@ Printable shifted characters retain their existing behavior. The existing modifi
 test covers control text; `SHELLPRESSO_NVIM_SMOKE=1 ./scripts/smoke.sh` additionally
 checks distinct Enter/Shift+Enter mappings in a real, isolated Neovim TUI without
 user configuration, plugins or AI requests. No hardcoded terminal escape bindings.
+
+The crates.io extraction markers `.cargo-ok` and the path dependency's unused `Cargo.lock` were removed; `.cargo_vcs_info.json` keeps the upstream commit.

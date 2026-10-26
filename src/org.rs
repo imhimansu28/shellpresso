@@ -110,7 +110,10 @@ pub fn parse(text: &str) -> OrgDocument {
     for (_, line) in visible_lines(text) {
         if let Some((key, value)) = directive(line) {
             if key.eq_ignore_ascii_case("TITLE") {
-                document.title = value.to_owned();
+                // An empty `#+TITLE:` keeps the documented "Tasks" fallback.
+                if !value.is_empty() {
+                    document.title = value.to_owned();
+                }
             } else if key.eq_ignore_ascii_case("TODO")
                 || key.eq_ignore_ascii_case("SEQ_TODO")
                 || key.eq_ignore_ascii_case("TYP_TODO")
@@ -541,6 +544,7 @@ mod tests {
     #[test]
     fn empty_and_unicode_input_is_safe() {
         assert!(parse("").tasks.is_empty());
+        assert_eq!(parse("#+TITLE:\n* One\n").title, "Tasks");
         let document = parse("* DONE\n* [#A]\n* :tag:\n* 你好\n- 😀\n- [😀]\n");
         assert_eq!(document.tasks.len(), 4);
         assert!(document.tasks[0].done);

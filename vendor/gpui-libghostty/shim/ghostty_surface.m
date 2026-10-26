@@ -33,7 +33,25 @@ typedef struct gpui_ghostty_surface {
     _Atomic uint64_t frame_count;
     _Atomic ssize_t search_total;
     _Atomic ssize_t search_selected;
+    uint64_t id;
 } gpui_ghostty_surface;
+
+// Live surfaces by id (main thread only). Deferred paste confirmations look
+// their surface up again, so a tab closed meanwhile is never touched and a
+// reused allocation address can't be mistaken for it.
+static NSMutableDictionary<NSNumber *, NSValue *> *gpui_ghostty_live_surfaces(void) {
+    static NSMutableDictionary *surfaces;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        surfaces = [[NSMutableDictionary alloc] init];
+    });
+    return surfaces;
+}
+
+static gpui_ghostty_surface *gpui_ghostty_surface_lookup(uint64_t id) {
+    NSValue *value = gpui_ghostty_live_surfaces()[@(id)];
+    return value == nil ? NULL : (gpui_ghostty_surface *)value.pointerValue;
+}
 
 @implementation GpuiGhosttyView
 - (NSView *)hitTest:(NSPoint)point {
@@ -155,6 +173,30 @@ static void runtime_confirm_read_clipboard(
     gpui_ghostty_surface *state = userdata;
     if (state->surface != NULL) {
         int operation = kind == GHOSTTY_CLIPBOARD_REQUEST_PASTE ? 0 : 1;
+        if (operation == 0) {
+            // Paste approval may show a modal alert. Ghostty calls this from
+            // inside the embedder's key/tick handling, where a nested modal run
+            // loop would let GPUI's queued tasks re-borrow its app state and
+            // abort. Ask on a later main-queue turn instead; Ghostty keeps the
+            // request pending until it is completed.
+            char *copy = strdup(text != NULL ? text : "");
+            if (copy == NULL) {
+                ghostty_surface_complete_clipboard_request(state->surface, "", request, true);
+                return;
+            }
+            uint64_t id = state->id;
+            dispatch_async(dispatch_get_main_queue(), ^{
+                gpui_ghostty_surface *live = gpui_ghostty_surface_lookup(id);
+                bool approved = live != NULL && live->approve_clipboard != NULL &&
+                    live->approve_clipboard(live->wakeup_userdata, 0, copy);
+                live = gpui_ghostty_surface_lookup(id);
+                if (live != NULL && live->surface != NULL) {
+                    ghostty_surface_complete_clipboard_request(live->surface, approved ? copy : "", request, true);
+                }
+                free(copy);
+            });
+            return;
+        }
         bool approved = state->approve_clipboard != NULL &&
             state->approve_clipboard(state->wakeup_userdata, operation, text);
         // Completing with empty text releases Ghostty's request without exposing
@@ -277,6 +319,9 @@ gpui_ghostty_surface *gpui_ghostty_surface_new(
 
     ghostty_app_set_focus(state->app, false);
     ghostty_surface_set_focus(state->surface, false);
+    static uint64_t next_id = 0;
+    state->id = ++next_id;
+    gpui_ghostty_live_surfaces()[@(state->id)] = [NSValue valueWithPointer:state];
     return state;
 
 fail:
@@ -291,6 +336,8 @@ fail:
 
 void gpui_ghostty_surface_free(gpui_ghostty_surface *state) {
     if (state == NULL) return;
+    // A pending paste confirmation must not reach this surface after free.
+    [gpui_ghostty_live_surfaces() removeObjectForKey:@(state->id)];
     // Stop counting before the view goes away, so a later frame can't reach a
     // surface that has been freed.
     gpui_ghostty_forget_frames(state);

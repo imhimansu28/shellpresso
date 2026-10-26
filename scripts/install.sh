@@ -3,11 +3,9 @@ set -euo pipefail
 umask 077
 cd "$(dirname "$0")/.."
 DEST="$HOME/Applications/shellpresso.app"
-DATA="$HOME/Library/Application Support/shellpresso"
-BACKUPS="$DATA/backups.noindex"
-# Pre-rename install and data (the app was called shellwithcoffee).
+# Pre-rename install (the app was called shellwithcoffee). Its data folder is
+# moved by the app itself on first launch, after a successful install.
 LEGACY_DEST="$HOME/Applications/shellwithcoffee.app"
-LEGACY_DATA="$HOME/Library/Application Support/shellwithcoffee"
 LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 
 check_destination() {
@@ -25,11 +23,6 @@ check_destination() {
 check_destination
 # Installed builds must never inherit the debug/visual-check package profile.
 SHELLPRESSO_PROFILE=release ./scripts/package.sh
-# Move (never merge) pre-rename settings/history before anything creates $DATA.
-if [[ ! -e "$DATA" && -d "$LEGACY_DATA" ]]; then
-  mv "$LEGACY_DATA" "$DATA"
-  echo "Moved app data: $LEGACY_DATA -> $DATA"
-fi
 mkdir -p "$HOME/Applications"
 STAGING=$(mktemp -d "$HOME/Applications/.shellpresso-install.XXXXXX")
 cleanup() {
@@ -44,14 +37,9 @@ trap cleanup EXIT
 ditto dist/shellpresso.app "$STAGING/shellpresso.app"
 codesign --verify --deep --strict "$STAGING/shellpresso.app"
 check_destination
+# No backup is kept: the previous bundle is only held in staging so a failed
+# final rename can be rolled back, and is deleted with staging on success.
 if [[ -e "$DEST" ]]; then
-  mkdir -p "$BACKUPS"
-  chmod 700 "$BACKUPS"
-  BACKUP="$BACKUPS/shellpresso.$(date +%Y%m%d-%H%M%S).zip"
-  [[ ! -e "$BACKUP" ]] || { echo 'Backup name already exists; retry later.' >&2; exit 1; }
-  ditto -c -k --sequesterRsrc --keepParent "$DEST" "$BACKUP"
-  unzip -tq "$BACKUP" >/dev/null
-  check_destination
   "$LSREGISTER" -u "$DEST" || true
   mv "$DEST" "$STAGING/previous.app"
 fi

@@ -18,6 +18,8 @@ pub struct Terminal {
     tick_task: Option<Task<()>>,
     visible: bool,
     window_focused: bool,
+    /// Buttons pressed inside the terminal and not yet released.
+    pressed: Vec<gpui::MouseButton>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -62,6 +64,7 @@ impl Terminal {
                 tick_task: None,
                 visible: true,
                 window_focused: false,
+                pressed: Vec::new(),
                 _subscriptions: subscriptions,
             };
             terminal.sync_focus(window);
@@ -254,6 +257,9 @@ impl Terminal {
         self.focus.focus(window, cx);
         self.sync_focus(window);
         self.mouse_position(event.position, event.modifiers);
+        if !self.pressed.contains(&event.button) {
+            self.pressed.push(event.button);
+        }
         self.surface.mouse_button(
             MouseState::Press,
             mouse_button(event.button),
@@ -262,6 +268,7 @@ impl Terminal {
     }
 
     fn mouse_up(&mut self, event: &MouseUpEvent) {
+        self.pressed.retain(|button| *button != event.button);
         self.mouse_position(event.position, event.modifiers);
         self.surface.mouse_button(
             MouseState::Release,
@@ -292,13 +299,19 @@ impl Render for Terminal {
         let mut element = div()
             .on_drop(
                 cx.listener(|terminal, paths: &gpui::ExternalPaths, window, cx| {
+                    // Paths with control characters can't be inserted safely;
+                    // skip only those instead of silently dropping the batch.
                     let text = paths
                         .0
                         .iter()
-                        .map(|p| crate::shell::quote(&p.to_string_lossy()))
+                        .map(|p| p.to_string_lossy())
+                        .filter(|p| !p.chars().any(char::is_control))
+                        .map(|p| crate::shell::quote(&p))
                         .collect::<Vec<_>>()
                         .join(" ");
-                    let _ = terminal.insert_text(&format!("{text} "));
+                    if !text.is_empty() {
+                        let _ = terminal.insert_text(&format!("{text} "));
+                    }
                     terminal.focus(window, cx);
                 }),
             )
@@ -339,6 +352,16 @@ impl Render for Terminal {
                 .on_mouse_up(
                     button,
                     cx.listener(|terminal, event, _, _| terminal.mouse_up(event)),
+                )
+                // A drag released over the sidebar, header or outside the window
+                // must still release the button, or Ghostty keeps selecting.
+                .on_mouse_up_out(
+                    button,
+                    cx.listener(|terminal, event: &MouseUpEvent, _, _| {
+                        if terminal.pressed.contains(&event.button) {
+                            terminal.mouse_up(event);
+                        }
+                    }),
                 );
         }
         element.on_scroll_wheel(cx.listener(|terminal, event, _, _| terminal.scroll(event)))
@@ -371,8 +394,9 @@ fn mouse_button(value: gpui::MouseButton) -> MouseButton {
     }
 }
 
-/// Clipboard approval is synchronous in libghostty; use a native modal on the
-/// UI thread. OSC clipboard reads/writes are not approved by this function.
+/// The shim calls this on a later main-queue turn, outside GPUI's event and
+/// tick handlers, so the native modal can't re-enter borrowed app state.
+/// OSC clipboard reads/writes are not approved by this function.
 pub fn approve_paste(text: &str) -> bool {
     unsafe extern "C" {
         fn gpui_ghostty_confirm_paste(text: *const std::ffi::c_char) -> bool;

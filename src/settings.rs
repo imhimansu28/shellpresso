@@ -47,6 +47,8 @@ impl Default for Settings {
         }
     }
 }
+/// Terminal cell-height adjustment (px) accepted from settings and the UI.
+pub const LINE_ADJUST: std::ops::RangeInclusive<i32> = -2..=6;
 pub fn data_dir() -> Result<PathBuf> {
     let dir = if let Some(dir) = std::env::var_os("SHELLPRESSO_DATA_DIR") {
         PathBuf::from(dir)
@@ -64,7 +66,7 @@ pub fn data_dir() -> Result<PathBuf> {
     Ok(dir)
 }
 /// The app was renamed from shellwithcoffee. Move (never copy or merge) its
-/// settings, history and backups once, so nothing is duplicated or reset.
+/// settings and history once, so nothing is duplicated or reset.
 fn migrate_legacy_dir(legacy: &Path, dir: &Path) -> Result<()> {
     if fs::symlink_metadata(dir).is_err() && legacy.is_dir() {
         fs::rename(legacy, dir).with_context(|| {
@@ -92,7 +94,9 @@ impl Settings {
         } else {
             12.0
         };
-        settings.line_adjust = settings.line_adjust.clamp(-2, 6);
+        settings.line_adjust = settings
+            .line_adjust
+            .clamp(*LINE_ADJUST.start(), *LINE_ADJUST.end());
         Ok(settings)
     }
     pub fn save(&self) -> Result<()> {
@@ -130,10 +134,11 @@ impl Settings {
                 "font-style-bold = Bold\n"
             });
         }
-        // Ghostty parses quoted values as Zig strings; preserve literal path
-        // separators and quotes. The caller rejects control characters.
+        // Ghostty strips only the outer quotes of a path value and decodes no
+        // escapes, so write the path literally. The caller rejects control
+        // characters; an inner quote is safe because only the outer pair is removed.
         if self.watermark_enabled {
-            let path = watermark_path.replace('\\', "\\\\").replace('"', "\\\"");
+            let path = watermark_path;
             s.push_str(&format!("background-image = \"{path}\"\nbackground-image-position = center\nbackground-image-fit = none\nbackground-image-repeat = false\nbackground-image-opacity = 0.045\n"));
         } else {
             s.push_str("background-image = \"\"\n");
@@ -352,10 +357,11 @@ mod tests {
         assert!(config.contains("background-image-position = center"));
         assert!(config.contains("background-image-fit = none"));
         assert!(config.contains("background-image-opacity = 0.045"));
+        // Ghostty decodes no escapes in path values: write them literally.
         assert!(
             settings
                 .terminal_config("/tmp/a\\b\"c.png")
-                .contains(r#"background-image = "/tmp/a\\b\"c.png""#)
+                .contains(r#"background-image = "/tmp/a\b"c.png""#)
         );
         let restored: Settings =
             serde_json::from_slice(&serde_json::to_vec(&settings).unwrap()).unwrap();

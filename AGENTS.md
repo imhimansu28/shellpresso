@@ -20,7 +20,7 @@ Native macOS terminal application. Rust app/UI (GPUI), Ghostty native Metal engi
 
 - UI controls use explicitly colored vector icons, not tiny font-symbol substitutes. Preserve the coffee palette/terminal typography during polish. Use the existing optional visual-check smoke capture for native chrome validation; Ghostty surfaces are separate from GPUI screenshots.
 
-- Keep installer backups as non-launchable ZIP archives under the private app data directory (`backups.noindex`), not `.app` copies in Applications. Verify the canonical installed binary after an authorized update, and distinguish pending builds from installed fixes.
+- The user wants no installer backups: replace the canonical app transactionally (roll back only a failed final rename) and keep no ZIP or `.app` copies. Verify the canonical installed binary after an authorized update, and distinguish pending builds from installed fixes.
 
 - Spotify is disabled by default. Use PKCE and macOS Keychain for tokens; never send terminal commands, history or Org contents to Spotify. Automated smoke tests must not access live Spotify accounts, Keychain credentials or OS notifications.
 

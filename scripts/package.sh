@@ -56,6 +56,8 @@ print(executable)
 SWIFT
 )
 APP="$PWD/dist/shellpresso.app"
+# Rebuild the bundle from scratch so files dropped from packaging never linger.
+rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$EXECUTABLE" "$APP/Contents/MacOS/shellpresso"
 VERSION=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
