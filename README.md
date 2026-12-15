@@ -38,7 +38,8 @@ and a few small comforts I wanted in my daily terminal.
   dates, checklists). The sidebar is view-only; the ✏️ button opens the file in
   Neovim in its own tab, and the sidebar refreshes when you save.
 - **Themes & fonts** – Coffee, Dracula, Catppuccin, Nord, Gruvbox (dark / light hard);
-  Cascadia Code with cursive italics and ligatures. Changes apply to open tabs.
+  Cascadia Code with cursive italics and ligatures, plus synchronized zoom
+  (`⌘=` / `⌘+`, `⌘-`, `⌘0` to reset). Changes apply across all open tabs and external monitors.
 - **Done notifications** – a saved Settings option notifies when any command in
   any tab takes 10 seconds or more; `⌘K` → *Notify when command finishes* covers
   a single command regardless of length.

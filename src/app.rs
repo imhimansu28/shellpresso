@@ -49,6 +49,7 @@ actions!(
         PreviousSession,
         LargerFont,
         SmallerFont,
+        ResetFont,
         ShowPalette,
         RenameSession,
         NotifyCompletion,
@@ -1130,7 +1131,17 @@ impl Workspace {
     }
 
     fn adjust_font(&mut self, delta: f32, cx: &mut Context<Self>) {
-        self.settings.font_size = (self.settings.font_size + delta).clamp(9., 24.);
+        self.settings.font_size = (self.settings.font_size + delta).clamp(
+            *settings::FONT_SIZE_RANGE.start(),
+            *settings::FONT_SIZE_RANGE.end(),
+        );
+        self.status = format!("Zoom: {} pt", self.settings.font_size);
+        self.apply_settings(cx);
+    }
+
+    fn reset_font(&mut self, cx: &mut Context<Self>) {
+        self.settings.font_size = settings::DEFAULT_FONT_SIZE;
+        self.status = format!("Zoom reset to {} pt.", self.settings.font_size);
         self.apply_settings(cx);
     }
 
@@ -1665,6 +1676,7 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &SelectTab8, w, cx| this.select_session(7, w, cx)))
             .on_action(cx.listener(|this, _: &LargerFont, _, cx| this.adjust_font(1., cx)))
             .on_action(cx.listener(|this, _: &SmallerFont, _, cx| this.adjust_font(-1., cx)))
+            .on_action(cx.listener(|this, _: &ResetFont, _, cx| this.reset_font(cx)))
             .on_action(cx.listener(|this, _: &Quit, w, cx| {
                 if this.request_close(w, cx) {
                     w.remove_window();
@@ -1780,7 +1792,11 @@ pub fn run() -> Result<()> {
             KeyBinding::new("cmd-7", SelectTab7, None),
             KeyBinding::new("cmd-8", SelectTab8, None),
             KeyBinding::new("cmd-=", LargerFont, None),
+            KeyBinding::new("cmd-+", LargerFont, None),
+            KeyBinding::new("cmd-shift-=", LargerFont, None),
             KeyBinding::new("cmd--", SmallerFont, None),
+            KeyBinding::new("cmd-_", SmallerFont, None),
+            KeyBinding::new("cmd-0", ResetFont, None),
         ]);
         cx.set_menus(vec![
             Menu {
@@ -1819,8 +1835,9 @@ pub fn run() -> Result<()> {
                     MenuItem::action("History", ShowHistory),
                     MenuItem::action("Find in terminal", FindOutput),
                     MenuItem::action("Aliases", ShowAliases),
-                    MenuItem::action("Larger font", LargerFont),
-                    MenuItem::action("Smaller font", SmallerFont),
+                    MenuItem::action("Zoom in", LargerFont),
+                    MenuItem::action("Zoom out", SmallerFont),
+                    MenuItem::action("Actual size", ResetFont),
                 ],
             },
         ]);

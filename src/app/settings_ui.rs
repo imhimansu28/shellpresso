@@ -272,6 +272,21 @@ impl Workspace {
                                     .on_click(
                                         cx.listener(|this, _, _, cx| this.adjust_font(1., cx)),
                                     ),
+                            )
+                            .child(
+                                self.button("reset-font", "Reset")
+                                    .min_h(px(26.))
+                                    .py(px(2.))
+                                    .px(px(8.))
+                                    .text_size(px(11.))
+                                    .aria_label("Reset zoom to default 12 pt")
+                                    .when(
+                                        (self.settings.font_size - settings::DEFAULT_FONT_SIZE)
+                                            .abs()
+                                            < f32::EPSILON,
+                                        |b| b.opacity(0.45),
+                                    )
+                                    .on_click(cx.listener(|this, _, _, cx| this.reset_font(cx))),
                             ),
                     )
                     .child(

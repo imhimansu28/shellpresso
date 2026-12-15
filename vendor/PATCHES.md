@@ -67,3 +67,7 @@ checks distinct Enter/Shift+Enter mappings in a real, isolated Neovim TUI withou
 user configuration, plugins or AI requests. No hardcoded terminal escape bindings.
 
 The crates.io extraction markers `.cargo-ok` and the path dependency's unused `Cargo.lock` were removed; `.cargo_vcs_info.json` keeps the upstream commit.
+
+## External monitor backing scale sync
+
+Because Ghostty's `Metal.zig` installs an `IOSurfaceLayer` onto `GpuiGhosttyView` directly (`wantsLayer = true`), AppKit treats it as a layer-hosting view and does not automatically update `layer.contentsScale` when moving windows between 2x Retina and 1x external monitors. `shim/ghostty_surface.m` overrides `viewDidChangeBackingProperties` and `viewDidMoveToWindow` and syncs `layer.contentsScale`, `ghostty_surface_set_display_id`, `ghostty_surface_set_content_scale`, and `ghostty_surface_set_size` on backing, window, frame, and visibility changes.

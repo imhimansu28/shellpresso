@@ -56,6 +56,7 @@ pub(super) enum PaletteAction {
     Notify,
     LongNotify,
     MoveTab(isize),
+    Zoom(Option<f32>),
     Switch(String),
     Insert(String),
 }
@@ -283,6 +284,27 @@ impl Workspace {
                 PaletteAction::Open(Drawer::Settings),
             ),
             (
+                "Zoom in",
+                "Increase terminal & task font size",
+                Icon::Plus,
+                Some("Cmd+="),
+                PaletteAction::Zoom(Some(1.0)),
+            ),
+            (
+                "Zoom out",
+                "Decrease terminal & task font size",
+                Icon::Minus,
+                Some("Cmd+-"),
+                PaletteAction::Zoom(Some(-1.0)),
+            ),
+            (
+                "Reset zoom",
+                "Restore default 12 pt font size",
+                Icon::Refresh,
+                Some("Cmd+0"),
+                PaletteAction::Zoom(None),
+            ),
+            (
                 "Spotify",
                 "Connect or control playback",
                 Icon::Play,
@@ -406,6 +428,8 @@ impl Workspace {
             PaletteAction::Notify => self.toggle_completion(cx),
             PaletteAction::LongNotify => self.toggle_long_command_notifications(cx),
             PaletteAction::MoveTab(delta) => self.move_current_tab(delta, window, cx),
+            PaletteAction::Zoom(Some(delta)) => self.adjust_font(delta, cx),
+            PaletteAction::Zoom(None) => self.reset_font(cx),
             PaletteAction::Switch(id) => {
                 if let Some(index) = self.sessions.iter().position(|s| s.id == id) {
                     self.select_session(index, window, cx);

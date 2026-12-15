@@ -1,6 +1,8 @@
 #import <AppKit/AppKit.h>
 #import <CoreVideo/CoreVideo.h>
 #import <IOSurface/IOSurface.h>
+#import <QuartzCore/QuartzCore.h>
+#import <math.h>
 #import <objc/runtime.h>
 #import <stdatomic.h>
 #import <stdlib.h>
@@ -12,6 +14,7 @@
 typedef struct gpui_ghostty_surface gpui_ghostty_surface;
 
 @interface GpuiGhosttyView : NSView
+@property (nonatomic, assign) gpui_ghostty_surface *ghosttyState;
 @end
 
 typedef void (*gpui_ghostty_wakeup_cb)(void *userdata);
@@ -33,6 +36,7 @@ typedef struct gpui_ghostty_surface {
     _Atomic uint64_t frame_count;
     _Atomic ssize_t search_total;
     _Atomic ssize_t search_selected;
+    uint32_t display_id;
     uint64_t id;
 } gpui_ghostty_surface;
 
@@ -53,12 +57,64 @@ static gpui_ghostty_surface *gpui_ghostty_surface_lookup(uint64_t id) {
     return value == nil ? NULL : (gpui_ghostty_surface *)value.pointerValue;
 }
 
+static void gpui_ghostty_surface_sync_backing(gpui_ghostty_surface *state);
+
 @implementation GpuiGhosttyView
 - (NSView *)hitTest:(NSPoint)point {
     (void)point;
     return nil;
 }
+
+- (void)viewDidChangeBackingProperties {
+    [super viewDidChangeBackingProperties];
+    gpui_ghostty_surface_sync_backing(self.ghosttyState);
+}
+
+- (void)viewDidMoveToWindow {
+    [super viewDidMoveToWindow];
+    gpui_ghostty_surface_sync_backing(self.ghosttyState);
+}
 @end
+
+static double gpui_ghostty_surface_scale(gpui_ghostty_surface *state) {
+    double scale = state->view.window.backingScaleFactor
+        ?: state->parent.window.backingScaleFactor
+        ?: NSScreen.mainScreen.backingScaleFactor;
+    // Guard against 0/NaN during early window attachment or headless runs.
+    return (scale > 0.0 && isfinite(scale)) ? scale : 1.0;
+}
+
+static void gpui_ghostty_surface_sync_backing(gpui_ghostty_surface *state) {
+    if (state == NULL || state->surface == NULL || state->view == nil) return;
+    double scale = gpui_ghostty_surface_scale(state);
+    // Ghostty makes GpuiGhosttyView layer-hosting, so AppKit does not update
+    // layer.contentsScale automatically when moving across 1x/2x monitors.
+    if (state->view.layer != nil && state->view.layer.contentsScale != scale) {
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
+        state->view.layer.contentsScale = scale;
+        [CATransaction commit];
+    }
+    NSScreen *screen = state->view.window.screen ?: state->parent.window.screen;
+    NSNumber *display_num = screen.deviceDescription[@"NSScreenNumber"];
+    if (display_num != nil) {
+        uint32_t display_id = display_num.unsignedIntValue;
+        if (display_id != 0 && display_id != state->display_id) {
+            state->display_id = display_id;
+            ghostty_surface_set_display_id(state->surface, display_id);
+        }
+    }
+    ghostty_surface_set_content_scale(state->surface, scale, scale);
+    NSSize size = state->view.bounds.size;
+    if (size.width > 0.0 && size.height > 0.0) {
+        uint32_t px_w = (uint32_t)(size.width * scale);
+        uint32_t px_h = (uint32_t)(size.height * scale);
+        if (px_w > 0 && px_h > 0) {
+            ghostty_surface_set_size(state->surface, px_w, px_h);
+        }
+    }
+    ghostty_surface_refresh(state->surface);
+}
 
 // Associates the surface a layer reports its frames to.
 static void *const gpui_ghostty_frame_state_key = (void *)&gpui_ghostty_frame_state_key;
@@ -264,6 +320,7 @@ gpui_ghostty_surface *gpui_ghostty_surface_new(
     state->approve_clipboard = approve_clipboard;
     state->parent = (NSView *)parent_view;
     state->view = [[GpuiGhosttyView alloc] initWithFrame:NSMakeRect(0, 0, 800, 600)];
+    state->view.ghosttyState = state;
     [state->view setHidden:YES];
     [state->parent addSubview:state->view];
 
@@ -295,7 +352,7 @@ gpui_ghostty_surface *gpui_ghostty_surface_new(
     surface_config.platform_tag = GHOSTTY_PLATFORM_MACOS;
     surface_config.platform.macos.nsview = state->view;
     surface_config.userdata = state;
-    surface_config.scale_factor = state->parent.window.backingScaleFactor ?: NSScreen.mainScreen.backingScaleFactor;
+    surface_config.scale_factor = gpui_ghostty_surface_scale(state);
     ghostty_env_var_s environment[] = {
         { .key = "TERM", .value = "xterm-256color" },
         { .key = "COLORTERM", .value = "truecolor" },
@@ -316,6 +373,7 @@ gpui_ghostty_surface *gpui_ghostty_surface_new(
     // Count presented frames from here on. The renderer may not have installed the
     // layer it draws into yet, so asking for a count is what finishes this off.
     gpui_ghostty_count_frames(state);
+    gpui_ghostty_surface_sync_backing(state);
 
     ghostty_app_set_focus(state->app, false);
     ghostty_surface_set_focus(state->surface, false);
@@ -328,6 +386,7 @@ fail:
     if (state->surface != NULL) ghostty_surface_free(state->surface);
     if (state->app != NULL) ghostty_app_free(state->app);
     if (state->config != NULL) ghostty_config_free(state->config);
+    state->view.ghosttyState = NULL;
     [state->view removeFromSuperview];
     [state->view release];
     free(state);
@@ -341,6 +400,7 @@ void gpui_ghostty_surface_free(gpui_ghostty_surface *state) {
     // Stop counting before the view goes away, so a later frame can't reach a
     // surface that has been freed.
     gpui_ghostty_forget_frames(state);
+    state->view.ghosttyState = NULL;
     [state->view removeFromSuperview];
     if (state->surface != NULL) ghostty_surface_free(state->surface);
     if (state->app != NULL) ghostty_app_free(state->app);
@@ -387,9 +447,8 @@ bool gpui_ghostty_surface_update_theme(
     ghostty_config_finalize(config);
     ghostty_surface_update_config(state->surface, config);
     ghostty_config_free(config);
-    // Render the derived configuration now instead of waiting for the next
-    // wakeup, so the new colors reach the layer as soon as possible.
-    ghostty_surface_refresh(state->surface);
+    // Render the derived configuration and resync backing scale/size cleanly.
+    gpui_ghostty_surface_sync_backing(state);
     return true;
 }
 
@@ -457,11 +516,11 @@ void gpui_ghostty_surface_set_frame(
 ) {
     if (state == NULL || state->surface == NULL) return;
     double parent_height = NSHeight(state->parent.bounds);
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
     [state->view setFrame:NSMakeRect(x, parent_height - y - height, width, height)];
-    double scale = state->parent.window.backingScaleFactor ?: NSScreen.mainScreen.backingScaleFactor;
-    ghostty_surface_set_content_scale(state->surface, scale, scale);
-    ghostty_surface_set_size(state->surface, (uint32_t)(width * scale), (uint32_t)(height * scale));
-    ghostty_surface_refresh(state->surface);
+    [CATransaction commit];
+    gpui_ghostty_surface_sync_backing(state);
 }
 
 void gpui_ghostty_surface_set_visible(gpui_ghostty_surface *state, bool visible) {
@@ -469,7 +528,7 @@ void gpui_ghostty_surface_set_visible(gpui_ghostty_surface *state, bool visible)
     state->visible = visible;
     [state->view setHidden:!visible];
     ghostty_surface_set_occlusion(state->surface, visible || state->hidden_rendering);
-    if (visible) ghostty_surface_refresh(state->surface);
+    if (visible) gpui_ghostty_surface_sync_backing(state);
 }
 
 // Keeps a hidden surface rendering so a caller that draws a captured frame can

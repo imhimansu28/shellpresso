@@ -7,6 +7,10 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// Default terminal/task font size (pt) and zoom bounds.
+pub const DEFAULT_FONT_SIZE: f32 = 12.0;
+pub const FONT_SIZE_RANGE: std::ops::RangeInclusive<f32> = 9.0..=32.0;
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -34,7 +38,7 @@ impl Default for Settings {
             theme: 0,
             font_family: "Fira Code iScript".into(),
             italic: true,
-            font_size: 12.0,
+            font_size: DEFAULT_FONT_SIZE,
             line_adjust: -1,
             org_file: None,
             sidebar: true,
@@ -93,9 +97,11 @@ impl Settings {
         };
         settings.theme = settings.theme.min(THEMES.len() - 1);
         settings.font_size = if settings.font_size.is_finite() {
-            settings.font_size.clamp(9.0, 24.0)
+            settings
+                .font_size
+                .clamp(*FONT_SIZE_RANGE.start(), *FONT_SIZE_RANGE.end())
         } else {
-            12.0
+            DEFAULT_FONT_SIZE
         };
         settings.line_adjust = settings
             .line_adjust
@@ -151,6 +157,11 @@ impl Settings {
         for (i, color) in c.palette.iter().enumerate() {
             s.push_str(&format!("palette = {i}=#{color:06x}\n"));
         }
+        // App shortcuts own terminal zoom so Ghostty's internal font_size_adjusted
+        // flag cannot freeze subsequent GPUI zoom or Settings font updates.
+        s.push_str(
+            "keybind = super+equal=unbind\nkeybind = super+plus=unbind\nkeybind = super+minus=unbind\nkeybind = super+zero=unbind\n",
+        );
         s
     }
 }
@@ -389,5 +400,13 @@ mod tests {
                 .terminal_config("/tmp/logo.png")
                 .contains("background-image = \"\"")
         );
+        for unbind in [
+            "keybind = super+equal=unbind",
+            "keybind = super+plus=unbind",
+            "keybind = super+minus=unbind",
+            "keybind = super+zero=unbind",
+        ] {
+            assert!(config.contains(unbind));
+        }
     }
 }

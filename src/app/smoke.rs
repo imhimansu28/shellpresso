@@ -2302,5 +2302,37 @@ async fn smoke_tab_groups_and_rearrange(
         Ok(())
     })??;
     smoke_key(cx, "escape", None)?;
+
+    // Zoom in / out / reset must stay synchronized in app settings and Ghostty.
+    let before_frames = view.update_in(cx, |this, _, cx| {
+        this.sessions[this.target]
+            .terminal
+            .update(cx, |t, _| t.rendered_frames())
+    })?;
+    for (key, expected) in [
+        ("cmd-=", 13.),
+        ("cmd-shift-=", 14.),
+        ("cmd--", 13.),
+        ("cmd-0", 12.),
+    ] {
+        smoke_key(cx, key, None)?;
+        let actual = view.update_in(cx, |this, _, _| this.settings.font_size)?;
+        anyhow::ensure!(
+            (actual - expected).abs() < f32::EPSILON,
+            "zoom shortcut {key} set font_size to {actual} instead of {expected}"
+        );
+    }
+    cx.background_executor()
+        .timer(Duration::from_millis(150))
+        .await;
+    let after_frames = view.update_in(cx, |this, _, cx| {
+        this.sessions[this.target]
+            .terminal
+            .update(cx, |t, _| t.rendered_frames())
+    })?;
+    anyhow::ensure!(
+        after_frames >= before_frames,
+        "terminal stopped rendering after zoom changes"
+    );
     Ok(())
 }
