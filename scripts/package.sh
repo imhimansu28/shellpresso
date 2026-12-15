@@ -89,15 +89,14 @@ if [[ ! -f .build/AppIcon.icns || scripts/icon.swift -nt .build/AppIcon.icns ]];
   done
   iconutil -c icns .build/AppIcon.iconset -o .build/AppIcon.icns
 fi
-mkdir -p "$APP/Contents/Resources/ghostty"
+mkdir -p "$APP/Contents/Resources/ghostty/shell-integration/zsh"
 .tools/zig/zig run --dep ghostty -Mroot=scripts/terminfo.zig -Mghostty=vendor/gpui-libghostty/vendor/ghostty/src/terminfo/ghostty.zig -lc > .build/ghostty.terminfo
 # Generated app resources only; start fresh to avoid stale compiled aliases.
 rm -rf "$APP/Contents/Resources/terminfo"
 /usr/bin/tic -x -o "$APP/Contents/Resources/terminfo" .build/ghostty.terminfo
-cp -R vendor/gpui-libghostty/vendor/ghostty/src/shell-integration "$APP/Contents/Resources/ghostty/"
+cp vendor/gpui-libghostty/vendor/ghostty/src/shell-integration/zsh/ghostty-integration "$APP/Contents/Resources/ghostty/shell-integration/zsh/"
 cp .build/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 cp THIRD_PARTY_NOTICES.md "$APP/Contents/Resources/"
-cp assets/daily-quotes.json "$APP/Contents/Resources/"
 cp vendor/GPL-3.0.txt "$APP/Contents/Resources/"
 cp vendor/gpui-pre/LICENSE-APACHE "$APP/Contents/Resources/GPUI-LICENSE-APACHE"
 cp vendor/gpui-libghostty/vendor/ghostty/LICENSE "$APP/Contents/Resources/Ghostty-LICENSE"

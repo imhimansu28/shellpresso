@@ -3,15 +3,15 @@ use crate::{
     org,
     settings::{self, Settings, THEMES},
     shell::{SessionBridge, ShellEvent},
-    spotify::{self, Command as MusicCommand, Event as MusicEvent},
-    store::{self, History, HistoryEntry},
+    spotify::{self, MusicCommand, MusicEvent},
+    store::{self, QuoteCache},
     terminal::Terminal,
 };
 mod git;
 mod music;
-mod ports;
 mod search;
 mod settings_ui;
+#[cfg(feature = "smoke-test")]
 mod smoke;
 mod tabs;
 mod tasks;
@@ -21,7 +21,6 @@ use git::GitDoctor;
 use gpui::{prelude::*, *};
 use gpui_libghostty::TerminalOptions;
 use music::MusicState;
-use search::{SearchFilter, SearchState};
 use settings_ui::SettingsGroup;
 use std::{
     collections::HashSet,
@@ -30,15 +29,16 @@ use std::{
     path::PathBuf,
     time::{Duration, Instant, SystemTime},
 };
-use tabs::{DragTabChip, DraggedTab, TabGroupsState, group_color};
+use tabs::TabGroupsState;
 use tasks::{TasksState, task_editor_command};
+
+pub(super) const MAX_SESSIONS: usize = 16;
+const MAX_RECENT_CWDS: usize = 24;
 
 actions!(
     shellpresso,
     [
         ToggleSidebar,
-        ShowHistory,
-        ShowAliases,
         ShowSettings,
         FindOutput,
         NewSession,
@@ -65,34 +65,36 @@ actions!(
         SelectTab5,
         SelectTab6,
         SelectTab7,
-        SelectTab8
+        SelectTab8,
+        SelectTab9
     ]
 );
 
-#[derive(Clone, Copy, PartialEq)]
-enum Drawer {
-    Search,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Drawer {
+    Find,
     Settings,
     Palette,
     Rename,
     Music,
-    Ports,
     Git,
     TabGroups,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(super) struct LastCommand {
+    pub(super) duration: f64,
+    pub(super) exit_code: i32,
 }
 
 struct Session {
     id: String,
     terminal: Entity<Terminal>,
     bridge: SessionBridge,
-    process: Option<crate::ports::Identity>,
     cwd: String,
     /// Foreground command line while it runs; titles the tab.
     running: Option<String>,
-    last: Option<HistoryEntry>,
-    aliases: Vec<(String, String)>,
-    /// Set when a prompt has republished the shell's alias snapshot.
-    aliases_stale: bool,
+    last: Option<LastCommand>,
     exited: bool,
     label: String,
     editor_file: Option<PathBuf>,
@@ -104,18 +106,22 @@ struct Session {
 
 pub struct Workspace {
     settings: Settings,
-    history: History,
+    quotes: QuoteCache,
     daily_quote: Option<(chrono::NaiveDate, String)>,
     quote_checked: Instant,
     sessions: Vec<Session>,
+    recent_cwds: Vec<String>,
     active: usize,
     target: usize,
     split: bool,
     tabs_scroll: ScrollHandle,
     drawer: Option<Drawer>,
     drawer_focus: FocusHandle,
+    find_query: String,
+    drawer_input: String,
+    drawer_index: usize,
+    drawer_scroll: ScrollHandle,
     settings_group: Option<SettingsGroup>,
-    clear_armed: bool,
     status: String,
     config: tempfile::NamedTempFile,
     watermark: tempfile::NamedTempFile,
@@ -125,9 +131,7 @@ pub struct Workspace {
     confirming: bool,
     isolated: bool,
     tasks: TasksState,
-    search: SearchState,
     music: MusicState,
-    port_doctor: ports::PortDoctor,
     git_doctor: GitDoctor,
     tab_groups: TabGroupsState,
 }
@@ -135,7 +139,7 @@ pub struct Workspace {
 impl Workspace {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Result<Self> {
         let settings = Settings::load()?;
-        let history = History::open(&settings::data_dir()?.join("history.sqlite3"))?;
+        let quotes = QuoteCache::open(&settings::data_dir()?.join("daily-quote.json"));
         let config = tempfile::NamedTempFile::new()?;
         let mut watermark = tempfile::Builder::new()
             .prefix("shellpresso-watermark-")
@@ -143,22 +147,27 @@ impl Workspace {
             .tempfile()?;
         watermark.write_all(include_bytes!("../assets/terminal-watermark.png"))?;
         watermark.flush()?;
-        let isolated = std::env::args_os().any(|a| a == "--smoke-test");
+        let isolated =
+            cfg!(feature = "smoke-test") && std::env::args_os().any(|a| a == "--smoke-test");
         let tasks = TasksState::new(cx);
         let mut this = Self {
             settings,
-            history,
+            quotes,
             daily_quote: None,
             quote_checked: Instant::now(),
             sessions: vec![],
+            recent_cwds: vec![],
             active: 0,
             target: 0,
             split: false,
             tabs_scroll: ScrollHandle::new(),
             drawer: None,
             drawer_focus: cx.focus_handle(),
+            find_query: String::new(),
+            drawer_input: String::new(),
+            drawer_index: 0,
+            drawer_scroll: ScrollHandle::new(),
             settings_group: None,
-            clear_armed: false,
             status: String::new(),
             config,
             watermark,
@@ -168,9 +177,7 @@ impl Workspace {
             confirming: false,
             isolated,
             tasks,
-            search: SearchState::default(),
             music: MusicState::new(isolated),
-            port_doctor: ports::PortDoctor::default(),
             git_doctor: GitDoctor::default(),
             tab_groups: TabGroupsState::default(),
         };
@@ -184,11 +191,31 @@ impl Workspace {
         this.write_config()?;
         this.reload_org();
         this.add_session(None, window, cx)?;
-        if this.settings.spotify_enabled && !isolated {
-            this.music.status =
-                "Saved Spotify login is idle. Click Sync Spotify to check playback.".into();
-        }
         Ok(this)
+    }
+
+    fn record_cwd(&mut self, cwd: &str) {
+        if cwd.is_empty() {
+            return;
+        }
+        self.recent_cwds.retain(|existing| existing != cwd);
+        self.recent_cwds.insert(0, cwd.to_owned());
+        self.recent_cwds.truncate(MAX_RECENT_CWDS);
+    }
+
+    pub(super) fn recent_directories(&self) -> Vec<String> {
+        let mut dirs = Vec::new();
+        for session in self.sessions.iter().filter(|s| !s.exited) {
+            if !dirs.contains(&session.cwd) {
+                dirs.push(session.cwd.clone());
+            }
+        }
+        for cwd in &self.recent_cwds {
+            if !dirs.contains(cwd) {
+                dirs.push(cwd.clone());
+            }
+        }
+        dirs
     }
 
     fn write_config(&mut self) -> Result<()> {
@@ -250,8 +277,10 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<()> {
-        if self.sessions.len() >= 8 {
-            anyhow::bail!("Eight sessions are already open. Close an unused session first.");
+        if self.sessions.len() >= MAX_SESSIONS {
+            anyhow::bail!(
+                "Maximum of {MAX_SESSIONS} sessions are already open. Close an unused session first."
+            );
         }
         let bridge =
             SessionBridge::new(self.settings.coffee_prompt, self.settings.fuzzy_completion)?;
@@ -295,6 +324,8 @@ impl Workspace {
                 )
             })
             .unwrap_or_default();
+        let cwd_str = cwd.display().to_string();
+        self.record_cwd(&cwd_str);
         self.sessions.push(Session {
             id: format!(
                 "{}-{}-{}",
@@ -304,12 +335,9 @@ impl Workspace {
             ),
             terminal,
             bridge,
-            cwd: cwd.display().to_string(),
-            process: None,
+            cwd: cwd_str,
             running: None,
             last: None,
-            aliases: vec![],
-            aliases_stale: false,
             exited: false,
             label,
             editor_file,
@@ -337,14 +365,16 @@ impl Workspace {
     }
 
     fn session_visible(&self, index: usize) -> bool {
-        index == self.active
-            || (self.split
-                && self.sessions.len() > 1
-                && index == (self.active + 1) % self.sessions.len())
+        index == self.active || self.split_partner() == Some(index)
     }
 
     fn sync_visibility(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.tasks.menu = None;
+        // If every non-active tab was inside a collapsed group when Split View
+        // activated, expand the chosen fallback partner so its tab chip stays visible.
+        if let Some(partner) = self.split_partner() {
+            self.expand_group_for_session(partner);
+        }
         if !self.session_visible(self.target) {
             self.set_target(self.active, cx);
         }
@@ -370,17 +400,14 @@ impl Workspace {
         if self.target == index {
             return;
         }
-        if self.drawer == Some(Drawer::Search) {
-            self.search.notice = None;
+        if self.drawer == Some(Drawer::Find) {
             if let Some(session) = self.sessions.get(self.target) {
                 session.terminal.update(cx, |t, _| t.action("end_search"));
             }
-            self.search.index = 0;
-            self.search.scroll.scroll_to_item(0);
-            if self.search.filter.includes_output() && !self.search.query.is_empty() {
-                self.sessions[index].terminal.update(cx, |t, _| {
-                    t.action(&format!("search:{}", self.search.query))
-                });
+            if !self.find_query.is_empty() {
+                self.sessions[index]
+                    .terminal
+                    .update(cx, |t, _| t.action(&format!("search:{}", self.find_query)));
             }
         }
         self.target = index;
@@ -390,15 +417,13 @@ impl Workspace {
     }
 
     fn close_drawer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.drawer == Some(Drawer::Search) {
-            self.sessions[self.target]
-                .terminal
-                .update(cx, |t, _| t.action("end_search"));
+        if self.drawer == Some(Drawer::Find)
+            && let Some(session) = self.sessions.get(self.target)
+        {
+            session.terminal.update(cx, |t, _| t.action("end_search"));
         }
         self.drawer = None;
-        self.search.query.clear();
-        self.search.notice = None;
-        self.clear_armed = false;
+        self.drawer_input.clear();
         self.focus_terminal(window, cx);
         cx.notify();
     }
@@ -415,10 +440,10 @@ impl Workspace {
             self.close_drawer(window, cx);
             return;
         }
-        if self.drawer == Some(Drawer::Search) {
-            self.sessions[self.target]
-                .terminal
-                .update(cx, |t, _| t.action("end_search"));
+        if self.drawer == Some(Drawer::Find)
+            && let Some(session) = self.sessions.get(self.target)
+        {
+            session.terminal.update(cx, |t, _| t.action("end_search"));
         }
         if let Some(index) = self
             .sessions
@@ -428,24 +453,21 @@ impl Workspace {
             self.set_target(index, cx);
         }
         self.drawer = Some(drawer);
-        self.search.query = match drawer {
+        self.drawer_input = match drawer {
             Drawer::Rename => self.sessions[self.target].label.clone(),
-            Drawer::Music => self.settings.spotify_client_id.clone(),
             _ => String::new(),
         };
-        self.search.index = 0;
-        self.search.scroll.scroll_to_item(0);
-        self.clear_armed = false;
-        self.search.notice = None;
+        self.drawer_index = 0;
+        self.drawer_scroll.scroll_to_item(0);
         self.drawer_focus.focus(window, cx);
-        if drawer == Drawer::Palette {
-            self.refresh_history();
-        }
-        if drawer == Drawer::Ports {
-            self.refresh_ports(cx);
+        if drawer == Drawer::Find {
+            self.update_find(cx);
         }
         if drawer == Drawer::Git {
             self.refresh_git(cx);
+        }
+        if drawer == Drawer::Music && self.settings.spotify_enabled {
+            self.sync_music(cx);
         }
         if drawer == Drawer::TabGroups {
             self.prune_empty_groups();
@@ -453,34 +475,6 @@ impl Workspace {
                 && let Some(active) = self.sessions.get(self.target)
             {
                 self.tab_groups.selected_tabs.insert(active.id.clone());
-            }
-        }
-        cx.notify();
-    }
-
-    /// Inserts without executing. On refusal the open panel stays open and
-    /// explains why, instead of only flagging the Settings status dot.
-    fn insert(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(s) = self.sessions.get(self.target) {
-            let result = if s.editor_file.is_some() {
-                Err(
-                    "This tab is a task editor / Neovim buffer. Copy the text and paste it in Neovim instead."
-                        .into(),
-                )
-            } else if s.running.is_some() {
-                Err("A command is running. Copy this text or wait for the shell prompt.".into())
-            } else {
-                s.terminal.update(cx, |t, _| t.insert_text(text))
-            };
-            match result {
-                Ok(()) => {
-                    self.close_drawer(window, cx);
-                    self.status = "Inserted without executing. Review, then press Enter.".into();
-                }
-                Err(e) => {
-                    self.search.notice = Some(e.clone());
-                    self.status = e;
-                }
             }
         }
         cx.notify();
@@ -497,7 +491,7 @@ impl Workspace {
         {
             return;
         }
-        match self.history.daily_quote(today) {
+        match self.quotes.daily_quote(today) {
             Ok(quote) => self.daily_quote = Some((today, quote)),
             Err(error) => {
                 self.daily_quote = None;
@@ -506,9 +500,20 @@ impl Workspace {
         }
     }
 
+    fn check_org_modified(&mut self) -> bool {
+        let Some(path) = &self.settings.org_file else {
+            return false;
+        };
+        let stamp = fs::metadata(path).and_then(|m| m.modified()).ok();
+        if stamp != self.tasks.stamp {
+            self.reload_org();
+            return true;
+        }
+        false
+    }
+
     fn poll(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let mut changed = self.poll_music();
-        changed |= self.port_doctor.poll();
         changed |= self.git_doctor.poll();
         let now = chrono::Local::now().naive_local();
         // The existing 250 ms UI tick notices the 10 AM boundary (or wake from
@@ -525,7 +530,7 @@ impl Workspace {
             changed |= before != self.daily_quote.as_ref().map(|(day, _)| *day);
         }
         let target_id = self.sessions.get(self.target).map(|s| s.id.clone());
-        let mut history_changed = false;
+        let mut visited_cwds = Vec::new();
         for s in &mut self.sessions {
             match s.bridge.poll() {
                 Ok(events) => {
@@ -533,37 +538,24 @@ impl Workspace {
                     for event in events {
                         match event {
                             ShellEvent::Started { command, cwd } => {
+                                visited_cwds.push(cwd.clone());
                                 s.cwd = cwd;
                                 s.running = Some(command);
                             }
                             ShellEvent::Finished {
-                                command,
                                 cwd,
-                                started_at,
                                 duration,
                                 exit_code,
+                                ..
                             } => {
                                 s.running = None;
-                                s.cwd = cwd.clone();
+                                visited_cwds.push(cwd.clone());
+                                s.cwd = cwd;
                                 // Flag background failures until the user returns to that tab.
                                 if exit_code == 0 {
                                     s.unseen_failure = None;
                                 } else if Some(&s.id) != target_id.as_ref() {
                                     s.unseen_failure = Some(exit_code);
-                                }
-                                let entry = HistoryEntry {
-                                    command,
-                                    cwd,
-                                    started_at,
-                                    duration,
-                                    exit_code,
-                                };
-                                if self.settings.history_enabled {
-                                    if let Err(e) = self.history.record(&s.id, &entry) {
-                                        self.status = format!("History write: {e}");
-                                    } else {
-                                        history_changed = true;
-                                    }
                                 }
                                 let armed = std::mem::take(&mut s.notify_on_finish);
                                 if should_notify(
@@ -577,19 +569,20 @@ impl Workspace {
                                         cx.show_system_notification(notice);
                                     }
                                 }
-                                s.last = Some(entry);
+                                s.last = Some(LastCommand {
+                                    duration,
+                                    exit_code,
+                                });
                             }
                             ShellEvent::Ready { cwd } => {
+                                visited_cwds.push(cwd.clone());
                                 s.cwd = cwd;
-                                // Private commands end with Ready, not a persisted
-                                // Finished event. Never notify for an unrelated later command.
+                                // Private commands end with Ready, not a Finished event.
                                 if s.running.take().is_some()
                                     && std::mem::take(&mut s.notify_on_finish)
                                 {
                                     self.status = "Command returned to the prompt; completion status was not recorded.".into();
                                 }
-                                // The snapshot is published before each Ready record.
-                                s.aliases_stale = true;
                             }
                         }
                     }
@@ -604,15 +597,12 @@ impl Workspace {
                 s.running = None;
                 changed = true;
             }
-            // Only re-read the (up to 2 MiB) snapshot after a prompt replaced it.
-            if std::mem::take(&mut s.aliases_stale)
-                && let Ok(aliases) = s.bridge.aliases()
-            {
-                s.aliases = aliases;
-            }
         }
-        // Remove only after draining shell events, so the final command/history
-        // is recorded. Reuse identity-based removal to preserve other tabs/focus.
+        for cwd in visited_cwds {
+            self.record_cwd(&cwd);
+        }
+
+        // Remove only after draining shell events; preserve surviving tabs and focus.
         let exited: Vec<_> = self
             .sessions
             .iter()
@@ -626,23 +616,14 @@ impl Workspace {
                 return;
             }
         }
-        // Rows are only displayed by Search/Palette, which refresh on open.
-        if history_changed && matches!(self.drawer, Some(Drawer::Search | Drawer::Palette)) {
-            self.refresh_history();
+
+        // Skip filesystem stat syscalls while the Org task sidebar is hidden.
+        if self.settings.sidebar {
+            changed |= self.check_org_modified();
         }
-        if let Some(path) = &self.settings.org_file {
-            let stamp = fs::metadata(path).and_then(|m| m.modified()).ok();
-            if stamp != self.tasks.stamp {
-                self.reload_org();
-                changed = true;
-            }
-        }
-        // Re-render while something on screen is time-based: native
-        // output-search counts or a Spotify retry countdown. Tabs show no
-        // ticking timer (it was distracting for long-lived editors/servers),
-        // so a running command alone no longer forces a redraw.
-        let live = (self.drawer == Some(Drawer::Search) && self.search.filter.includes_output())
-            || (self.drawer == Some(Drawer::Music) && self.music.retry_remaining().is_some());
+
+        // Re-render while terminal scrollback search counts may be updating asynchronously.
+        let live = self.drawer == Some(Drawer::Find) && !self.find_query.is_empty();
         if changed || live {
             cx.notify();
         }
@@ -683,7 +664,7 @@ impl Workspace {
         let response = window.prompt(
             PromptLevel::Warning,
             "Close shellpresso?",
-            Some("Open terminal sessions and their running processes will be closed. Tasks and saved history stay on disk."),
+            Some("Open terminal sessions and their running processes will be closed. Your Org tasks and zsh files stay untouched on disk."),
             &["Cancel", "Close sessions"],
             cx,
         );
@@ -759,7 +740,7 @@ impl Workspace {
         }
         let active_id = self.sessions[self.active].id.clone();
         let target_id = self.sessions[self.target].id.clone();
-        if target_id == id && matches!(self.drawer, Some(Drawer::Search | Drawer::Rename)) {
+        if target_id == id && matches!(self.drawer, Some(Drawer::Find | Drawer::Rename)) {
             self.close_drawer(window, cx);
         }
         self.sessions.remove(index);
@@ -780,63 +761,59 @@ impl Workspace {
         cx.notify();
     }
 
+    fn drawer_has_input(drawer: Drawer) -> bool {
+        matches!(
+            drawer,
+            Drawer::Find | Drawer::Palette | Drawer::Rename | Drawer::Git | Drawer::TabGroups
+        )
+    }
+
+    fn active_input_mut(&mut self) -> Option<&mut String> {
+        match self.drawer? {
+            Drawer::Find => Some(&mut self.find_query),
+            Drawer::Palette | Drawer::Rename | Drawer::Git | Drawer::TabGroups => {
+                Some(&mut self.drawer_input)
+            }
+            Drawer::Settings | Drawer::Music => None,
+        }
+    }
+
     fn drawer_key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         if e.keystroke.key == "escape" {
             self.close_drawer(window, cx);
             cx.stop_propagation();
             return;
         }
-        if self.drawer == Some(Drawer::Search)
-            && self.search.filter == SearchFilter::History
-            && e.keystroke.key == "tab"
-        {
-            self.search.scope = self.search.scope.next();
-            self.search.index = 0;
-            self.search.scroll.scroll_to_item(0);
-            cx.stop_propagation();
-            cx.notify();
-            return;
-        }
-        // Search (except Output), Palette, and Git share list navigation; Enter
-        // inserts/runs/opens the selected row. Output Enter navigates matches below.
+
         let list_len = match self.drawer {
-            Some(Drawer::Search) if self.search.filter != SearchFilter::Output => {
-                Some(self.search_entries().len())
-            }
             Some(Drawer::Palette) => Some(self.palette_entries().len()),
             Some(Drawer::Git) => Some(self.git_items().len()),
             _ => None,
         };
         if let Some(len) = list_len {
-            // With no alias/history rows, All's Enter navigates output matches.
-            let to_output = len == 0
-                && self.drawer == Some(Drawer::Search)
-                && self.search.filter == SearchFilter::All;
             match e.keystroke.key.as_str() {
                 key @ ("up" | "down") => {
                     if len > 0 {
-                        let current = self.search.index.min(len - 1);
-                        self.search.index = if key == "up" {
+                        let current = self.drawer_index.min(len - 1);
+                        self.drawer_index = if key == "up" {
                             current.saturating_sub(1)
                         } else {
                             (current + 1).min(len - 1)
                         };
-                        self.search.scroll.scroll_to_item(self.search.index);
+                        self.drawer_scroll.scroll_to_item(self.drawer_index);
                     }
                     cx.stop_propagation();
                     cx.notify();
                     return;
                 }
-                "enter" if !to_output => {
-                    let index = self.search.index.min(len.saturating_sub(1));
+                "enter" => {
+                    let index = self.drawer_index.min(len.saturating_sub(1));
                     if self.drawer == Some(Drawer::Palette) {
                         if let Some(entry) = self.palette_entries().into_iter().nth(index) {
                             self.run_palette(entry.action, window, cx);
                         }
                     } else if self.drawer == Some(Drawer::Git) {
                         self.activate_git_item(index, window, cx);
-                    } else if let Some(entry) = self.search_entries().into_iter().nth(index) {
-                        self.insert(&entry.insert, window, cx);
                     }
                     cx.stop_propagation();
                     return;
@@ -844,6 +821,7 @@ impl Workspace {
                 _ => {}
             }
         }
+
         if self.drawer == Some(Drawer::Rename) && e.keystroke.key == "enter" {
             self.rename_current(window, cx);
             cx.stop_propagation();
@@ -854,57 +832,22 @@ impl Workspace {
             cx.stop_propagation();
             return;
         }
-        if self.drawer == Some(Drawer::Music) {
-            if !self.music.connected && self.music.busy {
-                return;
-            }
-            if e.keystroke.key == "enter" {
-                if self.music.connected {
-                    self.search_music(cx);
-                } else if self.settings.spotify_enabled {
-                    self.sync_music(cx);
-                } else {
-                    self.connect_music(cx);
-                }
-                cx.stop_propagation();
-                return;
-            }
-        }
-        if !matches!(
-            self.drawer,
-            Some(
-                Drawer::Search
-                    | Drawer::Palette
-                    | Drawer::Rename
-                    | Drawer::Music
-                    | Drawer::Ports
-                    | Drawer::Git
-                    | Drawer::TabGroups
-            )
-        ) {
-            return;
-        }
-        if self.drawer == Some(Drawer::Search) && e.keystroke.key == "enter" {
-            let direction = if e.keystroke.modifiers.shift {
-                "previous"
-            } else {
-                "next"
-            };
-            self.sessions[self.target]
-                .terminal
-                .update(cx, |t, _| t.action(&format!("navigate_search:{direction}")));
+        if self.drawer == Some(Drawer::Find) && e.keystroke.key == "enter" {
+            self.navigate_find(e.keystroke.modifiers.shift, cx);
             cx.stop_propagation();
             return;
         }
-        let query = if self.drawer == Some(Drawer::Music) && self.music.connected {
-            &mut self.music.query
-        } else {
-            &mut self.search.query
+
+        let clipboard_text = (e.keystroke.modifiers.platform && e.keystroke.key == "v")
+            .then(|| cx.read_from_clipboard().and_then(|c| c.text()))
+            .flatten();
+        let Some(query) = self.active_input_mut() else {
+            return;
         };
         let previous = query.clone();
         if e.keystroke.modifiers.platform && e.keystroke.key == "v" {
-            if let Some(text) = cx.read_from_clipboard().and_then(|c| c.text()) {
-                append_query(query, &text);
+            if let Some(text) = &clipboard_text {
+                append_query(query, text);
             }
         } else if e.keystroke.modifiers.platform && e.keystroke.key == "a" {
             query.clear();
@@ -920,15 +863,11 @@ impl Workspace {
             return;
         }
         cx.stop_propagation();
-        if self.drawer == Some(Drawer::Search) {
-            self.update_search(cx);
-        } else if self.drawer == Some(Drawer::Palette) {
-            self.refresh_history();
-            self.search.index = 0;
-            self.search.scroll.scroll_to_item(0);
-        } else if matches!(self.drawer, Some(Drawer::Git | Drawer::Ports)) {
-            self.search.index = 0;
-            self.search.scroll.scroll_to_item(0);
+        if self.drawer == Some(Drawer::Find) {
+            self.update_find(cx);
+        } else if matches!(self.drawer, Some(Drawer::Palette | Drawer::Git)) {
+            self.drawer_index = 0;
+            self.drawer_scroll.scroll_to_item(0);
         }
         cx.notify();
     }
@@ -996,12 +935,11 @@ impl Workspace {
         let c = self.settings.colors();
         let drawer = self.drawer.expect("drawer rendered only when open");
         let title = match drawer {
-            Drawer::Search => "Search",
+            Drawer::Find => "Find in terminal",
             Drawer::Settings => "Settings",
             Drawer::Palette => "Commands · ↑ ↓ Enter",
             Drawer::Rename => "Rename this tab",
             Drawer::Music => "Spotify",
-            Drawer::Ports => "Port Doctor",
             Drawer::Git => "Git & Projects",
             Drawer::TabGroups => "Tab groups & reorder",
         };
@@ -1022,10 +960,9 @@ impl Workspace {
                 .child(div().text_color(rgb(c.muted)).text_size(px(11.)).child("Cmd+A clears the field. Escape cancels. Names last for this session."))
                 .child(self.button("rename-save", "Save name").on_click(cx.listener(|this, _, w, cx| this.rename_current(w, cx)))),
             Drawer::Music => body.child(self.music_panel(cx)),
-            Drawer::Ports => body.child(self.ports_panel(cx)),
-            Drawer::Git => body.track_scroll(&self.search.scroll).child(self.git_panel(cx)),
+            Drawer::Git => body.track_scroll(&self.drawer_scroll).child(self.git_panel(cx)),
             Drawer::TabGroups => body.child(self.tab_groups_panel(cx)),
-            Drawer::Search => self.search_panel(body, cx),
+            Drawer::Find => self.find_panel(body, cx),
             Drawer::Settings => self.settings_panel(body, cx),
         };
         let mut panel = div()
@@ -1055,15 +992,11 @@ impl Workspace {
                             })),
                     ),
             );
-        if drawer != Drawer::Settings
-            && !(drawer == Drawer::Music
-                && !self.music.connected
-                && (self.music.busy || self.settings.spotify_enabled))
-        {
-            let query = if drawer == Drawer::Music && self.music.connected {
-                &self.music.query
+        if Self::drawer_has_input(drawer) {
+            let query = if drawer == Drawer::Find {
+                &self.find_query
             } else {
-                &self.search.query
+                &self.drawer_input
             };
             panel = panel.child(
                 div()
@@ -1077,14 +1010,12 @@ impl Workspace {
                     .text_color(rgb(if query.is_empty() { c.muted } else { c.fg }))
                     .child(if query.is_empty() {
                         match drawer {
+                            Drawer::Find => "Find in terminal output…",
                             Drawer::Rename => "Tab name…",
-                            Drawer::Music if self.music.connected => "Search songs or artists…",
-                            Drawer::Music => "Paste Spotify Client ID here…",
-                            Drawer::Palette => "Search commands, tabs, history…",
-                            Drawer::Ports => "Filter by port, process, PID or directory…",
+                            Drawer::Palette => "Filter commands or open tabs…",
                             Drawer::Git => "Filter changed files or projects…",
                             Drawer::TabGroups => "New group name (e.g. Backend)…",
-                            _ => "Search… type here",
+                            Drawer::Settings | Drawer::Music => "",
                         }
                         .to_string()
                     } else {
@@ -1093,30 +1024,15 @@ impl Workspace {
                     .on_click(cx.listener(|this, _, w, cx| this.drawer_focus.focus(w, cx))),
             );
         }
-        if drawer == Drawer::Search {
-            panel = panel.child(self.search_filters_bar(cx));
-        }
-        if drawer == Drawer::Palette {
-            if !self.settings.history_enabled {
-                panel = panel.child(
-                    div()
-                        .mx_4()
-                        .mb_2()
-                        .text_size(px(11.))
-                        .text_color(rgb(c.accent))
-                        .child("Private app history · zsh history is unchanged"),
-                );
-            }
-            if !self.status.is_empty() {
-                panel = panel.child(
-                    div()
-                        .mx_4()
-                        .mb_3()
-                        .text_size(px(11.))
-                        .text_color(rgb(c.muted))
-                        .child(self.status.clone()),
-                );
-            }
+        if drawer == Drawer::Palette && !self.status.is_empty() {
+            panel = panel.child(
+                div()
+                    .mx_4()
+                    .mb_3()
+                    .text_size(px(11.))
+                    .text_color(rgb(c.muted))
+                    .child(self.status.clone()),
+            );
         }
         panel.child(body).into_any_element()
     }
@@ -1126,6 +1042,9 @@ impl Workspace {
             self.close_task_menu(window, cx);
         }
         self.settings.sidebar = !self.settings.sidebar;
+        if self.settings.sidebar {
+            self.check_org_modified();
+        }
         self.save_settings();
         cx.notify();
     }
@@ -1153,7 +1072,7 @@ impl Workspace {
     }
 
     fn rename_current(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.sessions[self.target].label = self.search.query.trim().chars().take(64).collect();
+        self.sessions[self.target].label = self.drawer_input.trim().chars().take(64).collect();
         self.close_drawer(window, cx);
         self.status = "Tab name updated.".into();
         cx.notify();
@@ -1195,244 +1114,10 @@ impl Render for Workspace {
             self.set_target(index, cx);
         }
         let c = self.settings.colors();
-        let mut tabs = div()
-            .id("session-tabs")
-            .flex()
-            .items_center()
-            .gap(px(4.))
-            .min_w_0()
-            .overflow_x_scroll()
-            .track_scroll(&self.tabs_scroll);
-        let mut last_group_id = None;
-        let mut visible_tabs = 0usize;
-        for (i, session) in self.sessions.iter().enumerate() {
-            if let Some(gid) = session.group_id
-                && last_group_id != Some(gid)
-                && let Some(group) = self.tab_group(gid)
-            {
-                let gcol = group_color(c, group.color);
-                let gname = group.name.clone();
-                let collapsed = group.collapsed;
-                let members = self
-                    .sessions
-                    .iter()
-                    .filter(|s| s.group_id == Some(gid))
-                    .count();
-                let contains_active =
-                    self.sessions.get(self.target).and_then(|s| s.group_id) == Some(gid);
-                tabs = tabs.child(
-                    div()
-                        .id(("tab-group", gid as usize))
-                        .flex_shrink_0()
-                        .min_h(px(28.))
-                        .px(px(8.))
-                        .py(px(3.))
-                        .rounded(px(5.))
-                        .cursor_pointer()
-                        .flex()
-                        .items_center()
-                        .gap(px(5.))
-                        .bg(rgba((gcol << 8) | 0x22))
-                        .border_b_2()
-                        .border_color(if collapsed && contains_active {
-                            rgb(gcol)
-                        } else {
-                            rgba((gcol << 8) | 0x88)
-                        })
-                        .drag_over::<DraggedTab>(move |style, _, _, _| {
-                            style.border_2().border_color(rgb(gcol))
-                        })
-                        .on_drop(cx.listener(move |this, dragged: &DraggedTab, w, cx| {
-                            this.drop_tab_on_group(&dragged.id, gid, w, cx);
-                        }))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.toggle_group_collapsed(gid, cx);
-                        }))
-                        .on_mouse_down(
-                            MouseButton::Right,
-                            cx.listener(move |this, _, w, cx| {
-                                cx.stop_propagation();
-                                this.open_tab_groups_for(None, w, cx);
-                            }),
-                        )
-                        .aria_label(format!(
-                            "Tab group {gname}, {members} tabs, {}",
-                            if collapsed { "collapsed" } else { "expanded" }
-                        ))
-                        .child(div().size(px(7.)).rounded_full().bg(rgb(gcol)))
-                        .child(
-                            div()
-                                .text_size(px(11.))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(rgb(c.fg))
-                                .max_w(px(90.))
-                                .truncate()
-                                .child(gname),
-                        )
-                        .when(collapsed, |d| {
-                            d.child(
-                                div()
-                                    .text_size(px(10.))
-                                    .text_color(rgb(c.muted))
-                                    .child(format!("{members}")),
-                            )
-                        }),
-                );
-            }
-            last_group_id = session.group_id;
-            let group_tint = session
-                .group_id
-                .and_then(|gid| self.tab_group(gid))
-                .map(|g| (group_color(c, g.color), g.collapsed));
-            if group_tint.is_some_and(|(_, collapsed)| collapsed) {
-                continue;
-            }
-            visible_tabs += 1;
+        let (tabs, visible_tabs) = self.render_tab_strip(cx);
 
-            let name = session_name(&session.cwd, &session.label, session.running.as_deref());
-            let selected = i == self.target;
-            let is_split_pair = self.split
-                && self.sessions.len() > 1
-                && i == (self.active + 1) % self.sessions.len()
-                && !selected;
-            let close_id = session.id.clone();
-            let drag_id = session.id.clone();
-            let drop_id = session.id.clone();
-            let menu_id = session.id.clone();
-            let drag_label = name.clone();
-            let panel_bg = c.panel;
-            let panel_fg = c.fg;
-            let accent = c.accent;
-            tabs = tabs.child(
-                div()
-                    .id(("tab-slot", i))
-                    .flex()
-                    .items_center()
-                    .flex_shrink_0()
-                    .min_w(px(150.))
-                    .max_w(px(230.))
-                    .border_b_2()
-                    .when_some(group_tint, |d, (gcol, _)| {
-                        d.border_t_2().border_color(rgb(gcol))
-                    })
-                    .border_color(if selected {
-                        rgb(c.accent)
-                    } else if is_split_pair {
-                        rgba((c.accent << 8) | 0x66)
-                    } else {
-                        rgb(c.bg)
-                    })
-                    .when(selected, |d| d.bg(rgba((c.accent << 8) | 0x12)))
-                    .drag_over::<DraggedTab>(move |style, _, _, _| {
-                        style.border_l_2().border_color(rgb(accent))
-                    })
-                    .on_drop(cx.listener(move |this, dragged: &DraggedTab, w, cx| {
-                        this.drop_tab_on_tab(&dragged.id, &drop_id, w, cx);
-                    }))
-                    .on_mouse_down(
-                        MouseButton::Right,
-                        cx.listener(move |this, _, w, cx| {
-                            cx.stop_propagation();
-                            this.open_tab_groups_for(Some(menu_id.clone()), w, cx);
-                        }),
-                    )
-                    .child(
-                        self.control(("session", i))
-                            .min_h(px(28.))
-                            .py(px(3.))
-                            .px(px(7.))
-                            .min_w_0()
-                            .flex_1()
-                            .overflow_hidden()
-                            .rounded_none()
-                            .text_color(rgb(if selected { c.fg } else { c.muted }))
-                            .aria_label(format!(
-                                "Terminal tab {}: {} · {}",
-                                i + 1,
-                                name,
-                                session.cwd
-                            ))
-                            .on_drag(
-                                DraggedTab {
-                                    id: drag_id,
-                                    label: drag_label,
-                                },
-                                move |dragged, _, _, cx| {
-                                    cx.new(|_| DragTabChip {
-                                        label: dragged.label.clone(),
-                                        bg: panel_bg,
-                                        fg: panel_fg,
-                                        accent,
-                                    })
-                                },
-                            )
-                            .child(
-                                div()
-                                    .flex_shrink_0()
-                                    .text_size(px(10.))
-                                    .text_color(rgb(c.muted))
-                                    .child(format!("{}", i + 1)),
-                            )
-                            .child(
-                                (if session.editor_file.is_some() {
-                                    Icon::Edit
-                                } else if session.running.is_some() {
-                                    Icon::Terminal
-                                } else {
-                                    Icon::Folder
-                                })
-                                .view()
-                                .flex_shrink_0()
-                                .text_color(rgb(
-                                    if session.running.is_some() {
-                                        c.accent
-                                    } else {
-                                        c.muted
-                                    },
-                                )),
-                            )
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .child(name),
-                            )
-                            .when(session.unseen_failure.is_some(), |d| {
-                                d.child(
-                                    div()
-                                        .flex_shrink_0()
-                                        .size(px(6.))
-                                        .rounded_full()
-                                        .bg(rgb(c.palette[1])),
-                                )
-                            })
-                            .when(session.exited, |d| {
-                                d.child(
-                                    div()
-                                        .flex_shrink_0()
-                                        .text_size(px(10.))
-                                        .text_color(rgb(c.muted))
-                                        .child("exited"),
-                                )
-                            })
-                            .on_click(
-                                cx.listener(move |this, _, w, cx| this.select_session(i, w, cx)),
-                            ),
-                    )
-                    .child(
-                        self.toolbar_icon_button(("close-session", i), Icon::Close, "", false)
-                            .aria_label(format!("Close terminal tab {}", i + 1))
-                            .on_click(cx.listener(move |this, _, w, cx| {
-                                cx.stop_propagation();
-                                this.request_close_session(close_id.clone(), w, cx);
-                            })),
-                    ),
-            );
-        }
         let compact = f32::from(window.viewport_size().width) < 1100.;
-        let music_width = if compact { 208. } else { 238. };
+        let music_width = if compact { 224. } else { 256. };
         let icon_only = compact || self.settings.music_visible;
         // Equal-width wings keep the quote at the WINDOW center, not merely
         // centered in whatever space happens to remain after the tabs.
@@ -1440,19 +1125,20 @@ impl Render for Workspace {
             music_width + 4.
         } else {
             0.
-        } + if icon_only { 72. } else { 180. }
+        } + if icon_only { 40. } else { 104. }
             + if self.sessions[self.target].notify_on_finish {
                 36.
             } else {
                 0.
             }
-            + 24.;
+            + 20.;
         let wing_reserve =
             (160. + visible_tabs as f32 * 234. + self.tab_groups.groups.len() as f32 * 110.)
                 .max(right_reserve);
         let quote_width = (f32::from(window.viewport_size().width) - 2. * wing_reserve).min(460.);
         let show_quote =
             self.settings.daily_quote_visible && self.daily_quote.is_some() && quote_width >= 260.;
+
         let left_controls = div()
             .flex_1()
             .min_w_0()
@@ -1478,6 +1164,7 @@ impl Render for Workspace {
                             .on_click(cx.listener(|this, _, w, cx| this.new_session(w, cx))),
                     ),
             );
+
         let right_controls = div()
             .when(show_quote, |wing| wing.flex_1().min_w_0())
             .when(!show_quote, |wing| wing.flex_shrink_0())
@@ -1497,22 +1184,6 @@ impl Render for Workspace {
             })
             .child(
                 self.toolbar_icon_button(
-                    "find",
-                    Icon::Search,
-                    if icon_only { "" } else { "Search" },
-                    self.drawer == Some(Drawer::Search),
-                )
-                .aria_label("Search aliases, history and terminal output")
-                .on_click(cx.listener(|this, _, w, cx| {
-                    if this.drawer == Some(Drawer::Search) {
-                        this.close_drawer(w, cx);
-                    } else {
-                        this.open_search(SearchFilter::All, w, cx);
-                    }
-                })),
-            )
-            .child(
-                self.toolbar_icon_button(
                     "settings",
                     Icon::Settings,
                     if icon_only { "" } else { "Settings" },
@@ -1521,22 +1192,20 @@ impl Render for Workspace {
                 .aria_label("Settings and command palette (Command comma)")
                 .aria_description(self.status.clone())
                 .relative()
-                .when(
-                    !self.status.is_empty() || !self.settings.history_enabled,
-                    |d| {
-                        d.child(
-                            div()
-                                .absolute()
-                                .top(px(3.))
-                                .right(px(3.))
-                                .size(px(4.))
-                                .rounded_full()
-                                .bg(rgb(c.accent)),
-                        )
-                    },
-                )
+                .when(!self.status.is_empty(), |d| {
+                    d.child(
+                        div()
+                            .absolute()
+                            .top(px(3.))
+                            .right(px(3.))
+                            .size(px(4.))
+                            .rounded_full()
+                            .bg(rgb(c.accent)),
+                    )
+                })
                 .on_click(cx.listener(|this, _, w, cx| this.open_drawer(Drawer::Settings, w, cx))),
             );
+
         let toolbar = div()
             .id("workspace-toolbar")
             .h(px(40.))
@@ -1564,17 +1233,17 @@ impl Render for Workspace {
                         .text_size(px(12.))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(rgb(c.accent))
-                        .aria_label(format!("Today's AI-written quote: {quote}"))
+                        .aria_label(format!("Daily quote: {quote}"))
                         .child(format!("“{quote}”")),
                 )
             })
             .child(right_controls);
+
         let mut terminals = div().flex_1().min_w_0().h_full().flex();
         if let Some(s) = self.sessions.get(self.active) {
             terminals =
                 terminals.child(div().flex_1().min_w_0().h_full().child(s.terminal.clone()));
-            if self.split && self.sessions.len() > 1 {
-                let next = (self.active + 1) % self.sessions.len();
+            if let Some(partner) = self.split_partner() {
                 terminals = terminals
                     .child(div().w(px(1.)).h_full().bg(rgb(c.accent)))
                     .child(
@@ -1582,10 +1251,11 @@ impl Render for Workspace {
                             .flex_1()
                             .min_w_0()
                             .h_full()
-                            .child(self.sessions[next].terminal.clone()),
+                            .child(self.sessions[partner].terminal.clone()),
                     );
             }
         }
+
         let mut center = div().flex_1().min_h_0().flex();
         if self.settings.sidebar {
             center = center.child(self.sidebar(cx));
@@ -1594,6 +1264,7 @@ impl Render for Workspace {
         if self.drawer.is_some() {
             center = center.child(self.drawer(cx));
         }
+
         div()
             .size_full()
             .flex()
@@ -1625,15 +1296,7 @@ impl Render for Workspace {
             .on_action(
                 cx.listener(|this, _: &ToggleSidebar, window, cx| this.toggle_sidebar(window, cx)),
             )
-            .on_action(cx.listener(|this, _: &ShowHistory, w, cx| {
-                this.open_search(SearchFilter::History, w, cx)
-            }))
-            .on_action(cx.listener(|this, _: &ShowAliases, w, cx| {
-                this.open_search(SearchFilter::Aliases, w, cx)
-            }))
-            .on_action(cx.listener(|this, _: &FindOutput, w, cx| {
-                this.open_search(SearchFilter::Output, w, cx);
-            }))
+            .on_action(cx.listener(|this, _: &FindOutput, w, cx| this.open_find(w, cx)))
             .on_action(cx.listener(|this, _: &ShowSettings, w, cx| {
                 this.open_drawer(Drawer::Settings, w, cx)
             }))
@@ -1674,6 +1337,9 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &SelectTab6, w, cx| this.select_session(5, w, cx)))
             .on_action(cx.listener(|this, _: &SelectTab7, w, cx| this.select_session(6, w, cx)))
             .on_action(cx.listener(|this, _: &SelectTab8, w, cx| this.select_session(7, w, cx)))
+            .on_action(cx.listener(|this, _: &SelectTab9, w, cx| {
+                this.select_session(this.sessions.len().saturating_sub(1), w, cx)
+            }))
             .on_action(cx.listener(|this, _: &LargerFont, _, cx| this.adjust_font(1., cx)))
             .on_action(cx.listener(|this, _: &SmallerFont, _, cx| this.adjust_font(-1., cx)))
             .on_action(cx.listener(|this, _: &ResetFont, _, cx| this.reset_font(cx)))
@@ -1688,7 +1354,16 @@ impl Render for Workspace {
     }
 }
 
-fn session_name(cwd: &str, label: &str, command: Option<&str>) -> String {
+pub(super) fn section_label(text: &'static str, color: u32) -> Div {
+    div()
+        .mt_1()
+        .text_size(px(10.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(rgb(color))
+        .child(text)
+}
+
+pub(super) fn session_name(cwd: &str, label: &str, command: Option<&str>) -> String {
     if let Some(command) = command {
         let program = command
             .split_whitespace()
@@ -1748,7 +1423,7 @@ fn append_query(query: &mut String, text: &str) {
     }
 }
 
-fn compact_path(path: &str) -> String {
+pub(super) fn compact_path(path: &str) -> String {
     if let Ok(home) = std::env::var("HOME") {
         if path == home {
             return "~".into();
@@ -1774,8 +1449,6 @@ pub fn run() -> Result<()> {
             KeyBinding::new("cmd-shift-m", ShowMusic, None),
             KeyBinding::new("cmd-b", ToggleSidebar, None),
             KeyBinding::new("cmd-f", FindOutput, None),
-            KeyBinding::new("cmd-shift-h", ShowHistory, None),
-            KeyBinding::new("cmd-shift-a", ShowAliases, None),
             KeyBinding::new("cmd-,", ShowSettings, None),
             KeyBinding::new("cmd-t", NewSession, None),
             KeyBinding::new("cmd-w", CloseSession, None),
@@ -1791,6 +1464,7 @@ pub fn run() -> Result<()> {
             KeyBinding::new("cmd-6", SelectTab6, None),
             KeyBinding::new("cmd-7", SelectTab7, None),
             KeyBinding::new("cmd-8", SelectTab8, None),
+            KeyBinding::new("cmd-9", SelectTab9, None),
             KeyBinding::new("cmd-=", LargerFont, None),
             KeyBinding::new("cmd-+", LargerFont, None),
             KeyBinding::new("cmd-shift-=", LargerFont, None),
@@ -1830,22 +1504,22 @@ pub fn run() -> Result<()> {
                 items: vec![
                     MenuItem::action("Command palette…", ShowPalette),
                     MenuItem::action("Git & Projects…", ShowGit),
+                    MenuItem::action("Find in terminal", FindOutput),
                     MenuItem::action("Spotify…", ShowMusic),
                     MenuItem::action("Toggle tasks", ToggleSidebar),
-                    MenuItem::action("History", ShowHistory),
-                    MenuItem::action("Find in terminal", FindOutput),
-                    MenuItem::action("Aliases", ShowAliases),
                     MenuItem::action("Zoom in", LargerFont),
                     MenuItem::action("Zoom out", SmallerFont),
                     MenuItem::action("Actual size", ResetFont),
                 ],
             },
         ]);
+        let is_smoke =
+            cfg!(feature = "smoke-test") && std::env::args_os().any(|a| a == "--smoke-test");
         let bounds = Bounds::centered(None, size(px(1240.), px(780.)), cx);
         let result = cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
-                focus: !std::env::args_os().any(|a| a == "--smoke-test"),
+                focus: !is_smoke,
                 titlebar: Some(TitlebarOptions {
                     title: Some("shellpresso".into()),
                     ..Default::default()
@@ -1870,12 +1544,13 @@ pub fn run() -> Result<()> {
                             .unwrap_or(true)
                     });
                     view.focus_terminal(window, cx);
-                    if std::env::args_os().any(|a| a == "--smoke-test") {
+                    #[cfg(feature = "smoke-test")]
+                    if is_smoke {
                         let entity = cx.entity();
                         smoke::start_smoke(&entity, window, cx);
                     }
                 });
-                if !std::env::args_os().any(|a| a == "--smoke-test") {
+                if !is_smoke {
                     cx.activate(true);
                 }
             }

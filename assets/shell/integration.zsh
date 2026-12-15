@@ -1,7 +1,5 @@
 # Loaded after user startup; inherited by neither nested zsh nor subprocesses.
 builtin zmodload zsh/datetime 2>/dev/null || return 0
-builtin zmodload zsh/parameter 2>/dev/null || return 0
-( builtin umask 077; builtin printf '%s %s\n' "$$" "$EPOCHREALTIME" > "$__spr_root/pid" )
 builtin typeset -g __spr_active=0 __spr_command='' __spr_cwd='' __spr_started=0
 
 function __spr_preexec {
@@ -11,11 +9,9 @@ function __spr_preexec {
     __spr_active=0
     # $1 is the command just accepted by zsh, never a historical fc entry.
     [[ -z $1 ]] && return 0
-    # Leading-space commands and the user's HISTORY_IGNORE pattern are private.
+    # Leading-space commands and the user's HISTORY_IGNORE pattern stay redacted.
     if [[ $1 == ' '* || $1 == *$'\0'* || ${#1} -gt 65536 ||
           ( -n ${HISTORY_IGNORE-} && ${1%$'\n'} == ${~HISTORY_IGNORE} ) ]]; then
-        # Never put private text in the event file or a Finished/history event.
-        # The generic Started decoded from P protects insertion until Ready/exit.
         __spr_command='' __spr_cwd='' __spr_started=0
         builtin printf '%s\0' P '' "$PWD" "$__spr_now" '' '' >> "$__spr_root/events"
         return 0
@@ -39,35 +35,11 @@ function __spr_finish {
     return 0
 }
 
-function __spr_snapshot {
-    # The subshell confines umask/locale/options; mv publishes a complete inode.
-    (
-        builtin emulate -L zsh
-        builtin umask 077
-        builtin local LC_ALL=C __spr_key __spr_value
-        builtin local -i __spr_bytes=0 __spr_count=0 __spr_size=0
-        {
-            for __spr_key in ${(ok)aliases}; do
-                __spr_value=${aliases[$__spr_key]}
-                [[ $__spr_key == *$'\0'* || $__spr_value == *$'\0'* ]] && continue
-                (( __spr_size = ${#__spr_key} + ${#__spr_value} + 2 ))
-                (( __spr_bytes + __spr_size > 2097152 || __spr_count >= 8192 )) && break
-                builtin printf '%s\0%s\0' "$__spr_key" "$__spr_value"
-                (( __spr_bytes += __spr_size, __spr_count += 1 ))
-            done
-            builtin true
-        } >| "$__spr_root/aliases.next" &&
-            command /bin/mv -f -- "$__spr_root/aliases.next" "$__spr_root/aliases"
-    ) 2>/dev/null
-    return 0
-}
-
 function __spr_precmd {
     # Capture both BEFORE emulate, declarations, I/O, or prompt-array plugins.
     builtin local __spr_exit=$? __spr_now=$EPOCHREALTIME
     builtin emulate -L zsh
     __spr_finish "$__spr_exit" "$__spr_now"
-    __spr_snapshot
     builtin printf '%s\0' R '' "$PWD" '' '' '' >> "$__spr_root/events"
     return 0
 }

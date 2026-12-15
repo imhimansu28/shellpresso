@@ -19,7 +19,7 @@ pub struct ChangedFile {
 
 impl ChangedFile {
     pub fn matches(&self, query: &str) -> bool {
-        word_match(&format!("{} {}", self.status, self.rel_path), query)
+        matches_words(&format!("{} {}", self.status, self.rel_path), query)
     }
 }
 
@@ -35,7 +35,7 @@ pub struct ProjectEntry {
 impl ProjectEntry {
     pub fn matches(&self, query: &str) -> bool {
         let branch = self.branch.as_deref().unwrap_or("");
-        word_match(
+        matches_words(
             &format!("{} {} {}", self.name, self.path.display(), branch),
             query,
         )
@@ -119,15 +119,13 @@ pub fn scan(active_cwd: &Path, recent_cwds: &[String]) -> Result<Snapshot> {
     Ok(snapshot)
 }
 
-fn word_match(text: &str, query: &str) -> bool {
+pub(crate) fn matches_words(text: &str, query: &str) -> bool {
     if query.trim().is_empty() {
         return true;
     }
     let text = text.to_lowercase();
-    query
-        .to_lowercase()
-        .split_whitespace()
-        .all(|word| text.contains(word))
+    let query = query.to_lowercase();
+    query.split_whitespace().all(|word| text.contains(word))
 }
 
 fn run_git(cwd: &Path, args: &[&str]) -> Option<Vec<u8>> {

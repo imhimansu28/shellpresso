@@ -21,8 +21,6 @@ pub struct Settings {
     pub line_adjust: i32,
     pub org_file: Option<PathBuf>,
     pub sidebar: bool,
-    pub history_enabled: bool,
-    pub spotify_client_id: String,
     pub spotify_enabled: bool,
     pub music_visible: bool,
     pub daily_quote_visible: bool,
@@ -42,8 +40,6 @@ impl Default for Settings {
             line_adjust: -1,
             org_file: None,
             sidebar: true,
-            history_enabled: true,
-            spotify_client_id: String::new(),
             spotify_enabled: false,
             music_visible: false,
             daily_quote_visible: true,
@@ -340,13 +336,14 @@ mod tests {
 
     #[test]
     fn existing_settings_keep_spotify_opt_in() {
-        let settings: Settings =
-            serde_json::from_str(r#"{"theme":1,"font_family":"SF Mono","font_size":16}"#).unwrap();
+        let settings: Settings = serde_json::from_str(
+            r#"{"theme":1,"font_family":"SF Mono","font_size":16,"history_enabled":false,"spotify_client_id":"legacy"}"#,
+        )
+        .unwrap();
         assert_eq!(settings.theme, 1);
         assert_eq!(settings.font_family, "SF Mono");
         assert_eq!(settings.font_size, 16.);
         assert!(!settings.spotify_enabled && !settings.music_visible);
-        assert!(settings.spotify_client_id.is_empty());
         assert!(settings.daily_quote_visible && settings.watermark_enabled);
         assert!(!settings.coffee_prompt && !settings.fuzzy_completion);
         // Settings saved before this option existed default to off.

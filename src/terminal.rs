@@ -106,6 +106,7 @@ impl Terminal {
     pub fn search_status(&self) -> (Option<usize>, Option<usize>) {
         self.surface.search_status()
     }
+    #[cfg(feature = "smoke-test")]
     pub fn rendered_frames(&mut self) -> u64 {
         self.surface.frame_count()
     }
@@ -125,6 +126,7 @@ impl Terminal {
         Ok(())
     }
 
+    #[cfg(feature = "smoke-test")]
     pub fn send_enter(&mut self) {
         self.surface
             .send_key(KeyAction::Press, "enter", None, Modifiers::empty());

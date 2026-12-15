@@ -306,6 +306,258 @@ impl Workspace {
             .collect()
     }
 
+    pub(super) fn split_partner(&self) -> Option<usize> {
+        if !self.split || self.sessions.len() <= 1 {
+            return None;
+        }
+        let collapsed = self.collapsed_group_ids();
+        pick_split_partner(self.active, self.sessions.len(), |idx| {
+            self.sessions[idx]
+                .group_id
+                .is_some_and(|gid| collapsed.contains(&gid))
+        })
+    }
+
+    pub(super) fn render_tab_strip(&self, cx: &mut Context<Self>) -> (Stateful<Div>, usize) {
+        let c = self.settings.colors();
+        let split_partner = self.split_partner();
+        let mut tabs = div()
+            .id("session-tabs")
+            .flex()
+            .items_center()
+            .gap(px(4.))
+            .min_w_0()
+            .overflow_x_scroll()
+            .track_scroll(&self.tabs_scroll);
+        let mut last_group_id = None;
+        let mut visible_tabs = 0usize;
+
+        for (i, session) in self.sessions.iter().enumerate() {
+            if let Some(gid) = session.group_id
+                && last_group_id != Some(gid)
+                && let Some(group) = self.tab_group(gid)
+            {
+                let gcol = group_color(c, group.color);
+                let gname = group.name.clone();
+                let collapsed = group.collapsed;
+                let members = self
+                    .sessions
+                    .iter()
+                    .filter(|s| s.group_id == Some(gid))
+                    .count();
+                let contains_active =
+                    self.sessions.get(self.target).and_then(|s| s.group_id) == Some(gid);
+                tabs = tabs.child(
+                    div()
+                        .id(("tab-group", gid as usize))
+                        .flex_shrink_0()
+                        .min_h(px(28.))
+                        .px(px(8.))
+                        .py(px(3.))
+                        .rounded(px(5.))
+                        .cursor_pointer()
+                        .flex()
+                        .items_center()
+                        .gap(px(5.))
+                        .bg(rgba((gcol << 8) | 0x22))
+                        .border_b_2()
+                        .border_color(if collapsed && contains_active {
+                            rgb(gcol)
+                        } else {
+                            rgba((gcol << 8) | 0x88)
+                        })
+                        .drag_over::<DraggedTab>(move |style, _, _, _| {
+                            style.border_2().border_color(rgb(gcol))
+                        })
+                        .on_drop(cx.listener(move |this, dragged: &DraggedTab, w, cx| {
+                            this.drop_tab_on_group(&dragged.id, gid, w, cx);
+                        }))
+                        .on_click(cx.listener(move |this, _, w, cx| {
+                            this.toggle_group_collapsed(gid, w, cx);
+                        }))
+                        .on_mouse_down(
+                            MouseButton::Right,
+                            cx.listener(move |this, _, w, cx| {
+                                cx.stop_propagation();
+                                this.open_tab_groups_for(None, w, cx);
+                            }),
+                        )
+                        .aria_label(format!(
+                            "Tab group {gname}, {members} tabs, {}",
+                            if collapsed { "collapsed" } else { "expanded" }
+                        ))
+                        .child(div().size(px(7.)).rounded_full().bg(rgb(gcol)))
+                        .child(
+                            div()
+                                .text_size(px(11.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(rgb(c.fg))
+                                .max_w(px(90.))
+                                .truncate()
+                                .child(gname),
+                        )
+                        .when(collapsed, |d| {
+                            d.child(
+                                div()
+                                    .text_size(px(10.))
+                                    .text_color(rgb(c.muted))
+                                    .child(format!("{members}")),
+                            )
+                        }),
+                );
+            }
+            last_group_id = session.group_id;
+            let group_tint = session
+                .group_id
+                .and_then(|gid| self.tab_group(gid))
+                .map(|g| (group_color(c, g.color), g.collapsed));
+            if group_tint.is_some_and(|(_, collapsed)| collapsed) {
+                continue;
+            }
+            visible_tabs += 1;
+
+            let name = session_name(&session.cwd, &session.label, session.running.as_deref());
+            let selected = i == self.target;
+            let is_split_pair = split_partner == Some(i) && !selected;
+            let close_id = session.id.clone();
+            let drag_id = session.id.clone();
+            let drop_id = session.id.clone();
+            let menu_id = session.id.clone();
+            let drag_label = name.clone();
+            let panel_bg = c.panel;
+            let panel_fg = c.fg;
+            let accent = c.accent;
+            tabs = tabs.child(
+                div()
+                    .id(("tab-slot", i))
+                    .flex()
+                    .items_center()
+                    .flex_shrink_0()
+                    .min_w(px(150.))
+                    .max_w(px(230.))
+                    .border_b_2()
+                    .when_some(group_tint, |d, (gcol, _)| {
+                        d.border_t_2().border_color(rgb(gcol))
+                    })
+                    .border_color(if selected {
+                        rgb(c.accent)
+                    } else if is_split_pair {
+                        rgba((c.accent << 8) | 0x66)
+                    } else {
+                        rgb(c.bg)
+                    })
+                    .when(selected, |d| d.bg(rgba((c.accent << 8) | 0x12)))
+                    .drag_over::<DraggedTab>(move |style, _, _, _| {
+                        style.border_l_2().border_color(rgb(accent))
+                    })
+                    .on_drop(cx.listener(move |this, dragged: &DraggedTab, w, cx| {
+                        this.drop_tab_on_tab(&dragged.id, &drop_id, w, cx);
+                    }))
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |this, _, w, cx| {
+                            cx.stop_propagation();
+                            this.open_tab_groups_for(Some(menu_id.clone()), w, cx);
+                        }),
+                    )
+                    .child(
+                        self.control(("session", i))
+                            .min_h(px(28.))
+                            .py(px(3.))
+                            .px(px(7.))
+                            .min_w_0()
+                            .flex_1()
+                            .overflow_hidden()
+                            .rounded_none()
+                            .text_color(rgb(if selected { c.fg } else { c.muted }))
+                            .aria_label(format!(
+                                "Terminal tab {}: {} · {}",
+                                i + 1,
+                                name,
+                                session.cwd
+                            ))
+                            .on_drag(
+                                DraggedTab {
+                                    id: drag_id,
+                                    label: drag_label,
+                                },
+                                move |dragged, _, _, cx| {
+                                    cx.new(|_| DragTabChip {
+                                        label: dragged.label.clone(),
+                                        bg: panel_bg,
+                                        fg: panel_fg,
+                                        accent,
+                                    })
+                                },
+                            )
+                            .child(
+                                div()
+                                    .flex_shrink_0()
+                                    .text_size(px(10.))
+                                    .text_color(rgb(c.muted))
+                                    .child(format!("{}", i + 1)),
+                            )
+                            .child(
+                                (if session.editor_file.is_some() {
+                                    Icon::Edit
+                                } else if session.running.is_some() {
+                                    Icon::Terminal
+                                } else {
+                                    Icon::Folder
+                                })
+                                .view()
+                                .flex_shrink_0()
+                                .text_color(rgb(
+                                    if session.running.is_some() {
+                                        c.accent
+                                    } else {
+                                        c.muted
+                                    },
+                                )),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .child(name),
+                            )
+                            .when(session.unseen_failure.is_some(), |d| {
+                                d.child(
+                                    div()
+                                        .flex_shrink_0()
+                                        .size(px(6.))
+                                        .rounded_full()
+                                        .bg(rgb(c.palette[1])),
+                                )
+                            })
+                            .when(session.exited, |d| {
+                                d.child(
+                                    div()
+                                        .flex_shrink_0()
+                                        .text_size(px(10.))
+                                        .text_color(rgb(c.muted))
+                                        .child("exited"),
+                                )
+                            })
+                            .on_click(
+                                cx.listener(move |this, _, w, cx| this.select_session(i, w, cx)),
+                            ),
+                    )
+                    .child(
+                        self.toolbar_icon_button(("close-session", i), Icon::Close, "", false)
+                            .aria_label(format!("Close terminal tab {}", i + 1))
+                            .on_click(cx.listener(move |this, _, w, cx| {
+                                cx.stop_propagation();
+                                this.request_close_session(close_id.clone(), w, cx);
+                            })),
+                    ),
+            );
+        }
+        (tabs, visible_tabs)
+    }
+
     fn rebind_active_target(&mut self, active_id: &str, target_id: &str) {
         self.active = self
             .sessions
@@ -410,7 +662,7 @@ impl Workspace {
         }
         self.tab_groups.next_id += 1;
         let id = self.tab_groups.next_id;
-        let trimmed: String = self.search.query.trim().chars().take(24).collect();
+        let trimmed: String = self.drawer_input.trim().chars().take(24).collect();
         let name = if trimmed.is_empty() {
             format!("Group {id}")
         } else {
@@ -428,24 +680,33 @@ impl Workspace {
             color,
             collapsed: false,
         });
-        self.search.query.clear();
+        self.drawer_input.clear();
         self.tab_groups.selected_tabs.clear();
         self.status = format!("Created group “{name}” ({count} tabs).");
         self.finish_tab_mutation(&active_id, &target_id, window, cx);
     }
 
-    pub(super) fn toggle_group_collapsed(&mut self, group_id: u64, cx: &mut Context<Self>) {
+    pub(super) fn toggle_group_collapsed(
+        &mut self,
+        group_id: u64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(pos) = self.tab_groups.groups.iter().position(|g| g.id == group_id) else {
             return;
         };
         let collapsed = !self.tab_groups.groups[pos].collapsed;
         self.tab_groups.groups[pos].collapsed = collapsed;
-        let name = &self.tab_groups.groups[pos].name;
+        let name = self.tab_groups.groups[pos].name.clone();
         self.status = if collapsed {
             format!("Collapsed group “{name}”.")
         } else {
             format!("Expanded group “{name}”.")
         };
+        // Re-evaluate split partner when a group collapses so Split View never hides behind a pill.
+        if self.split {
+            self.sync_visibility(window, cx);
+        }
         cx.notify();
     }
 
@@ -746,8 +1007,8 @@ impl Workspace {
                         .py(px(2.))
                         .px(px(7.))
                         .text_size(px(11.))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.toggle_group_collapsed(gid, cx);
+                        .on_click(cx.listener(move |this, _, w, cx| {
+                            this.toggle_group_collapsed(gid, w, cx);
                         })),
                     )
                     .child(
@@ -831,19 +1092,30 @@ impl Workspace {
     }
 }
 
-fn section_label(text: &'static str, color: u32) -> Div {
-    div()
-        .text_size(px(10.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(rgb(color))
-        .child(text)
+/// Picks the next uncollapsed tab after `active` for Split View, falling back to
+/// `(active + 1) % len` only when every other tab is collapsed.
+pub(super) fn pick_split_partner(
+    active: usize,
+    len: usize,
+    is_collapsed: impl Fn(usize) -> bool,
+) -> Option<usize> {
+    if len <= 1 || active >= len {
+        return None;
+    }
+    for offset in 1..len {
+        let candidate = (active + offset) % len;
+        if !is_collapsed(candidate) {
+            return Some(candidate);
+        }
+    }
+    Some((active + 1) % len)
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
         GroupedTab, TabGroup, drop_tab_on_group_in_vec, drop_tab_on_tab_in_vec, group_tabs_in_vec,
-        move_tab_in_vec, tab_strip_item_index, ungroup_tab_in_vec,
+        move_tab_in_vec, pick_split_partner, tab_strip_item_index, ungroup_tab_in_vec,
     };
     use std::collections::HashSet;
 
@@ -925,6 +1197,9 @@ mod tests {
         ];
         assert!(drop_tab_on_tab_in_vec(&mut tabs, "c", "a"));
         assert_eq!(tabs[0], tab("c", Some(1)));
+        assert_eq!(pick_split_partner(0, 4, |i| i == 1 || i == 2), Some(3));
+        assert_eq!(pick_split_partner(0, 3, |i| i != 0), Some(1));
+        assert_eq!(pick_split_partner(0, 1, |_| false), None);
         assert!(drop_tab_on_group_in_vec(&mut tabs, "c", 2));
         assert_eq!(
             tabs.iter()

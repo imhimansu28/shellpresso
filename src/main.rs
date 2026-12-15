@@ -2,7 +2,6 @@ mod app;
 mod git;
 mod icons;
 mod org;
-mod ports;
 mod settings;
 mod shell;
 mod spotify;
@@ -14,11 +13,17 @@ fn main() {
         println!("shellpresso {}", env!("CARGO_PKG_VERSION"));
         return;
     }
-    if std::env::args_os().any(|a| a == "--smoke-test")
-        && let Err(error) = prepare_smoke_sandbox()
-    {
-        eprintln!("Run scripts/smoke.sh for isolated smoke testing: {error:#}");
-        std::process::exit(2);
+    if std::env::args_os().any(|a| a == "--smoke-test") {
+        #[cfg(feature = "smoke-test")]
+        if let Err(error) = prepare_smoke_sandbox() {
+            eprintln!("Run scripts/smoke.sh for isolated smoke testing: {error:#}");
+            std::process::exit(2);
+        }
+        #[cfg(not(feature = "smoke-test"))]
+        {
+            eprintln!("Smoke testing requires a build with --features smoke-test.");
+            std::process::exit(2);
+        }
     }
 
     // Do not inherit another terminal's Ghostty resources. This runs before
@@ -43,6 +48,7 @@ fn main() {
 /// Accept only the script's empty, private temporary root. In particular, normal
 /// data/ZDOTDIR overrides (or symlinks to them) are not smoke fixtures. Inspect no
 /// settings or startup files until this contract has passed.
+#[cfg(any(test, feature = "smoke-test"))]
 fn validate_smoke_root(
     root: &std::path::Path,
     data: &std::path::Path,
@@ -78,6 +84,7 @@ fn validate_smoke_root(
     Ok(())
 }
 
+#[cfg(feature = "smoke-test")]
 fn prepare_smoke_sandbox() -> anyhow::Result<()> {
     use anyhow::Context;
     use std::io::Write;

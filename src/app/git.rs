@@ -72,7 +72,7 @@ impl Workspace {
             self.git_doctor.message = "Offline smoke fixture · live scanning disabled".into();
         } else if !self.git_doctor.busy() {
             let active_cwd = PathBuf::from(&self.sessions[self.target].cwd);
-            let recent = self.history.recent_directories(32).unwrap_or_default();
+            let recent = self.recent_directories();
             self.git_doctor.start(move || {
                 let snapshot = git::scan(&active_cwd, &recent)?;
                 let message = match (&snapshot.branch, snapshot.files.len()) {
@@ -144,11 +144,35 @@ impl Workspace {
         }
     }
 
+    fn insert_git_path(&mut self, quoted: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(s) = self.sessions.get(self.target) else {
+            return;
+        };
+        let result = if s.editor_file.is_some() {
+            Err("Active tab is a Neovim buffer; switch to a shell tab first.".into())
+        } else if s.running.is_some() {
+            Err("A command is running; wait for the shell prompt first.".into())
+        } else {
+            s.terminal.update(cx, |t, _| t.insert_text(quoted))
+        };
+        match result {
+            Ok(()) => {
+                self.close_drawer(window, cx);
+                self.status = "Inserted path without executing.".into();
+            }
+            Err(message) => {
+                self.git_doctor.message = message.clone();
+                self.status = message;
+            }
+        }
+        cx.notify();
+    }
+
     pub(super) fn git_items(&self) -> Vec<GitItem<'_>> {
         let Some(snapshot) = &self.git_doctor.snapshot else {
             return vec![];
         };
-        let query = &self.search.query;
+        let query = &self.drawer_input;
         snapshot
             .files
             .iter()
@@ -229,10 +253,10 @@ impl Workspace {
             );
 
         let items = self.git_items();
-        let selected = self.search.index.min(items.len().saturating_sub(1));
+        let selected = self.drawer_index.min(items.len().saturating_sub(1));
         if doctor.has_snapshot && items.is_empty() {
             panel = panel.child(div().py_3().text_color(rgb(c.muted)).child(
-                if self.search.query.trim().is_empty() {
+                if self.drawer_input.trim().is_empty() {
                     "No changed files or recent folders in this snapshot."
                 } else {
                     "No changed files or projects match this filter."
@@ -320,7 +344,7 @@ impl Workspace {
                                             .min_h(px(26.))
                                             .py(px(2.))
                                             .on_click(cx.listener(move |this, _, w, cx| {
-                                                this.insert(&quoted, w, cx);
+                                                this.insert_git_path(&quoted, w, cx);
                                             })),
                                     ),
                             ),
@@ -420,19 +444,10 @@ impl Workspace {
                     .mt_2()
                     .text_size(px(10.))
                     .text_color(rgb(c.muted))
-                    .child("Read-only local Git & history snapshot. Enter opens selected file in Neovim or switches project tab."),
+                    .child("Read-only local Git & open-folder snapshot. Enter opens selected file in Neovim or switches project tab."),
             )
             .into_any_element()
     }
-}
-
-fn section_label(text: &'static str, color: u32) -> Div {
-    div()
-        .mt_1()
-        .text_size(px(10.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(rgb(color))
-        .child(text)
 }
 
 #[cfg(test)]

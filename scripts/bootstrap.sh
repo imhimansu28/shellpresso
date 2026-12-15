@@ -1,6 +1,10 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+if [[ "$(uname -m)" != "arm64" ]]; then
+  echo "shellpresso requires an Apple Silicon (arm64) Mac." >&2
+  exit 1
+fi
 if [[ ! -x .tools/zig/zig ]]; then
   mkdir -p .tools
   curl --fail --location --retry 3 https://ziglang.org/download/0.16.0/zig-aarch64-macos-0.16.0.tar.xz -o .tools/zig.tar.xz

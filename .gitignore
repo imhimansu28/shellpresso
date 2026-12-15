@@ -4,3 +4,10 @@ target/
 /dist/
 /.generated-images/
 .DS_Store
+.env
+.env.*
+*.swp
+*.swo
+*~
+*.sqlite3
+*.sqlite3-*

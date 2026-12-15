@@ -7,11 +7,9 @@ pub enum Icon {
     Sidebar,
     Plus,
     Terminal,
-    History,
     Settings,
     Folder,
     Close,
-    Copy,
     More,
     Refresh,
     Search,
@@ -29,7 +27,6 @@ pub enum Icon {
     Circle,
     Square,
     Edit,
-    Pin,
     Git,
     Split,
     Layers,
@@ -79,7 +76,6 @@ impl Icon {
             Self::Terminal => icon!(
                 r#"<rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3m6 0h4"/>"#
             ),
-            Self::History => icon!(r#"<path d="M3 10a9 9 0 1 1 .8 6M3 4v6h6m3-4v6l4 2"/>"#),
             Self::Settings => icon!(
                 r#"<path d="M4 7h7m6 0h3M4 17h3m6 0h7"/><circle cx="14" cy="7" r="3"/><circle cx="10" cy="17" r="3"/>"#
             ),
@@ -87,13 +83,9 @@ impl Icon {
                 r#"<path d="M3 7V5a1 1 0 0 1 1-1h5l2 3h9a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7Z"/>"#
             ),
             Self::Close => icon!(r#"<path d="m6 6 12 12M6 18 18 6"/>"#),
-            Self::Copy => icon!(
-                r#"<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M5 16H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h11a1 1 0 0 1 1 1v1"/>"#
-            ),
             Self::More => icon!(
                 r#"<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>"#
             ),
-            Self::Pin => icon!(r#"<path d="M12 17v5M9 4h6l1 6 3 3v2H5v-2l3-3 1-6Z"/>"#),
             Self::Git => icon!(
                 r#"<circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="8" r="2.5"/><circle cx="6" cy="18" r="2.5"/><path d="M6 8.5v7M18 10.5c0 4-12 2-12 5"/>"#
             ),

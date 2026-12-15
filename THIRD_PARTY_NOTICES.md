@@ -32,9 +32,10 @@ SOFTWARE.
 
 The unmodified `vendor/gpui-libghostty/vendor/ghostty/src/shell-integration/zsh/ghostty-integration`
 script is based on Kitty's integration and licensed under **GPL-3.0-or-later**, not
-MIT. Its original copyright/license header is retained. A source copy is shipped
-in the app's `Contents/Resources/ghostty/shell-integration/zsh/` directory; the app
-also writes this same source to a private temporary session file for zsh to load.
+MIT. Its original copyright/license header is retained. It is not compiled into the
+`shellpresso` binary; a standalone source copy is shipped in the app bundle's
+`Contents/Resources/ghostty/shell-integration/zsh/` directory and read from disk at
+runtime into each session's private temporary directory for `zsh` to source.
 The full GPL v3 license is included alongside this notice as `GPL-3.0.txt`.
 
 ## GPUI

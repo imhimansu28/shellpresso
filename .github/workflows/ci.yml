@@ -1,0 +1,29 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    name: Apple Silicon macOS (fmt, clippy, test)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+      - name: Bootstrap Zig 0.16.0
+        run: ./scripts/bootstrap.sh
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Run Clippy
+        run: |
+          export ZIG="$PWD/.tools/zig/zig"
+          cargo clippy --locked --all-targets -- -D warnings
+      - name: Run unit tests
+        run: |
+          export ZIG="$PWD/.tools/zig/zig"
+          cargo test --locked

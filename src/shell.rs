@@ -17,12 +17,11 @@
 //! Protocol: every event has exactly six NUL-terminated fields. Reads and partial
 //! records are bounded; malformed/oversized complete records are discarded.
 //! Private (leading-space), oversized and NUL-containing commands emit only a
-//! redacted busy marker and no Finished/history event. Alias snapshots contain
-//! normal aliases, bounded to 2 MiB/8192 entries. Non-UTF-8 text is displayed lossy.
+//! redacted busy marker and no Finished event. Non-UTF-8 text is displayed lossy.
 //! Event files grow for the session lifetime and are removed with the TempDir;
 //! keep this bridge alive until its shell has stopped, and poll once after exit.
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result};
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
@@ -84,8 +83,6 @@ const FZF_TAB_FILES: &[(&str, &str)] = &[
 
 const READ_BYTES: usize = 256 * 1024;
 const RECORD_BYTES: usize = 128 * 1024;
-const ALIAS_BYTES: usize = 2 * 1024 * 1024;
-const ALIAS_COUNT: usize = 8192;
 const EVENT_FIELDS: usize = 6;
 
 #[derive(Debug, Clone)]
@@ -99,9 +96,10 @@ pub enum ShellEvent {
         cwd: String,
     },
     Finished {
+        // Retained so shell integration tests can assert private commands never emit Finished.
+        #[cfg_attr(not(test), expect(dead_code))]
         command: String,
         cwd: String,
-        started_at: f64,
         duration: f64,
         exit_code: i32,
     },
@@ -154,18 +152,16 @@ impl SessionBridge {
             }
         }
         // Our custom launcher bypasses Ghostty's automatic shell detection.
-        // Load its pinned prompt markers explicitly, without touching dotfiles.
+        // Load its standalone GPL-3.0 zsh script from app Resources at runtime
+        // so it stays separate from the compiled MIT binary.
         write_private(
             &directory.path().join("ghostty-integration.zsh"),
-            include_str!(
-                "../vendor/gpui-libghostty/vendor/ghostty/src/shell-integration/zsh/ghostty-integration"
-            ),
+            &load_ghostty_integration()?,
         )?;
         for name in [".zshenv", ".zprofile", ".zshrc", ".zlogin"] {
             write_private(&directory.path().join(name), &startup_wrapper(root, name))?;
         }
         write_private(&directory.path().join("events"), "")?;
-        write_private(&directory.path().join("aliases"), "")?;
         let events = File::open(directory.path().join("events"))?;
         Ok(Self {
             directory,
@@ -191,37 +187,6 @@ impl SessionBridge {
         )
     }
 
-    /// Written by this tab's startup integration in its private bridge directory.
-    /// The publication time lets libproc reject a PID reused since startup.
-    pub fn process_stamp(&self) -> Option<(i32, u64)> {
-        let mut value = String::new();
-        File::open(self.directory.path().join("pid"))
-            .ok()?
-            .take(128)
-            .read_to_string(&mut value)
-            .ok()?;
-        let mut fields = value.split_whitespace();
-        let pid = fields.next()?.parse::<i32>().ok().filter(|pid| *pid > 1)?;
-        let (seconds, fraction) = fields.next()?.split_once('.')?;
-        if fields.next().is_some()
-            || fraction.is_empty()
-            || fraction.len() > 16
-            || !fraction.bytes().all(|b| b.is_ascii_digit())
-        {
-            return None;
-        }
-        let micros = seconds
-            .parse::<u64>()
-            .ok()?
-            .checked_mul(1_000_000)?
-            .checked_add(
-                format!("{:0<6}", fraction.get(..6).unwrap_or(fraction))
-                    .parse::<u64>()
-                    .ok()?,
-            )?;
-        Some((pid, micros))
-    }
-
     /// At most 256 KiB is consumed per poll; incomplete writes wait for the next.
     pub fn poll(&mut self) -> Result<Vec<ShellEvent>> {
         let mut bytes = Vec::new();
@@ -231,33 +196,23 @@ impl SessionBridge {
             .context("read shell events")?;
         Ok(self.parser.feed(&bytes))
     }
+}
 
-    /// Read the atomic snapshot populated by the live shell's `$aliases` array.
-    /// No dotfile parsing, subprocess queries, or terminal-input injection.
-    pub fn aliases(&self) -> Result<Vec<(String, String)>> {
-        let mut bytes = Vec::new();
-        File::open(self.directory.path().join("aliases"))?
-            .take(ALIAS_BYTES as u64 + 1)
-            .read_to_end(&mut bytes)?;
-        ensure!(
-            bytes.len() <= ALIAS_BYTES,
-            "shell alias snapshot exceeds limit"
-        );
-        if bytes.is_empty() {
-            return Ok(Vec::new());
-        }
-        ensure!(bytes.last() == Some(&0), "incomplete shell alias snapshot");
-        let mut fields = bytes[..bytes.len() - 1].split(|byte| *byte == 0);
-        let mut aliases = Vec::new();
-        while let Some(name) = fields.next() {
-            ensure!(aliases.len() < ALIAS_COUNT, "too many shell aliases");
-            let value = fields.next().context("invalid shell alias snapshot")?;
-            ensure!(!name.is_empty(), "empty shell alias name");
-            aliases.push((text(name), text(value)));
-        }
-        aliases.sort_by(|left, right| left.0.cmp(&right.0));
-        Ok(aliases)
+fn load_ghostty_integration() -> Result<String> {
+    let bundled = std::env::current_exe().ok().and_then(|exe| {
+        exe.parent()?.parent().map(|contents| {
+            contents.join("Resources/ghostty/shell-integration/zsh/ghostty-integration")
+        })
+    });
+    // Packaged .app bundles read from Contents/Resources; cargo test/run falls back to vendor/.
+    if let Some(path) = bundled.filter(|path| path.is_file()) {
+        return fs::read_to_string(&path)
+            .with_context(|| format!("read bundled {}", path.display()));
     }
+    let fallback = Path::new(env!("CARGO_MANIFEST_DIR")).join(
+        "vendor/gpui-libghostty/vendor/ghostty/src/shell-integration/zsh/ghostty-integration",
+    );
+    fs::read_to_string(&fallback).with_context(|| format!("read {}", fallback.display()))
 }
 
 /// Creates `path` and any missing parents as owner-only directories.
@@ -345,13 +300,15 @@ fn parse_record(record: &[u8]) -> Option<ShellEvent> {
                 cwd: text(cwd),
             })
         }
-        b"F" => Some(ShellEvent::Finished {
-            command: text(command),
-            cwd: text(cwd),
-            started_at: number(started)?,
-            duration: number(duration)?,
-            exit_code: std::str::from_utf8(code).ok()?.parse().ok()?,
-        }),
+        b"F" => {
+            number(started)?;
+            Some(ShellEvent::Finished {
+                command: text(command),
+                cwd: text(cwd),
+                duration: number(duration)?,
+                exit_code: std::str::from_utf8(code).ok()?.parse().ok()?,
+            })
+        }
         b"R" if command.is_empty()
             && started.is_empty()
             && duration.is_empty()
@@ -628,12 +585,6 @@ mod tests {
             assert_eq!(
                 fs::read_to_string(home.path().join("order")).unwrap(),
                 ".zshenv\n.zprofile\n.zshrc\n.zlogin\n"
-            );
-            assert!(
-                bridge
-                    .aliases()
-                    .unwrap()
-                    .contains(&("fixture_alias".into(), "printf fixture".into()))
             );
             assert!(
                 events
@@ -992,22 +943,6 @@ setopt nounset
                 1,
                 "startup/history must not become command events"
             );
-            let (pid, published) = bridge.process_stamp().expect("private shell PID missing");
-            assert!(crate::ports::session_identity(pid, published).is_some());
-            assert_eq!(
-                fs::metadata(bridge.directory.path().join("pid"))
-                    .unwrap()
-                    .permissions()
-                    .mode()
-                    & 0o777,
-                0o600
-            );
-            assert!(
-                bridge
-                    .aliases()
-                    .unwrap()
-                    .contains(&("startup_alias".into(), "printf startup".into()))
-            );
             assert_eq!(
                 fs::read_to_string(home.path().join("order")).unwrap(),
                 "env\nprofile\nrc\nlogin\n"
@@ -1074,12 +1009,6 @@ setopt nounset
                 assert!(!stderr.contains(error), "enhanced={enhanced}: {stderr}");
             }
             events.extend(bridge.poll().unwrap());
-            assert!(
-                bridge
-                    .aliases()
-                    .unwrap()
-                    .contains(&("live_alias".into(), "printf live".into()))
-            );
             assert_eq!(
                 fs::read_to_string(home.path().join("runtime-zdotdir"))
                     .unwrap()

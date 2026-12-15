@@ -77,10 +77,6 @@ impl Workspace {
     ) -> Stateful<Div> {
         let c = self.settings.colors();
         body = body.child(
-            self.icon_button("ports-settings", Icon::Terminal, "Port Doctor", false)
-                .on_click(cx.listener(|this, _, w, cx| this.open_drawer(Drawer::Ports, w, cx))),
-        );
-        body = body.child(
             self.icon_button(
                 "palette-settings",
                 Icon::Command,
@@ -136,12 +132,7 @@ impl Workspace {
             (
                 SettingsGroup::Privacy,
                 "Privacy & files",
-                if self.settings.history_enabled {
-                    "App history on · view-only Org sidebar"
-                } else {
-                    "App history off · zsh history unchanged"
-                }
-                .into(),
+                "Zero command/output logging · view-only Org sidebar".into(),
             ),
         ] {
             let expanded = self.settings_group == Some(group);
@@ -178,7 +169,6 @@ impl Workspace {
                         } else {
                             Some(group)
                         };
-                        this.clear_armed = false;
                         cx.notify();
                     })),
             );
@@ -381,12 +371,16 @@ impl Workspace {
                         )
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.settings.music_visible = !this.settings.music_visible;
+                            if this.settings.music_visible && !this.settings.spotify_enabled {
+                                this.settings.spotify_enabled = true;
+                                this.sync_music(cx);
+                            }
                             this.save_settings();
                             cx.notify();
                         })),
                     )
                     .child(
-                        self.button("spotify-settings", "Spotify connection & controls…")
+                        self.button("spotify-settings", "Spotify controls…")
                             .on_click(cx.listener(|this, _, w, cx| {
                                 this.open_drawer(Drawer::Music, w, cx)
                             })),
@@ -407,47 +401,9 @@ impl Workspace {
             }
             SettingsGroup::Privacy => {
                 content = content
-                    .child(
-                        self.toggle(
-                            "private",
-                            "Save command history",
-                            self.settings.history_enabled,
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.settings.history_enabled = !this.settings.history_enabled;
-                            this.save_settings();
-                            cx.notify();
-                        })),
-                    )
                     .child(div().text_size(px(11.)).text_color(rgb(c.muted)).child(
-                        "Local only · last 10,000 commands. No output recording. Leading-space commands are skipped. Your zsh history is independent.",
+                        "shellpresso stores no command history, keystrokes, or terminal output—your zsh history stays exclusively in your own dotfiles.",
                     ))
-                    .child(
-                        self.button(
-                            "clear-history",
-                            if self.clear_armed {
-                                "Click again to delete app history"
-                            } else {
-                                "Clear app history…"
-                            },
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            if this.clear_armed {
-                                match this.history.clear() {
-                                    Ok(()) => {
-                                        this.refresh_history();
-                                        this.status =
-                                            "App history cleared (zsh history unchanged).".into();
-                                    }
-                                    Err(e) => this.status = e.to_string(),
-                                }
-                                this.clear_armed = false;
-                            } else {
-                                this.clear_armed = true;
-                            }
-                            cx.notify();
-                        })),
-                    )
                     .child(
                         self.button("org-settings", "Choose Org file…")
                             .on_click(cx.listener(|this, _, _, cx| this.choose_org(cx))),
