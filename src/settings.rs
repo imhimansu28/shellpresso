@@ -25,6 +25,8 @@ pub struct Settings {
     pub watermark_enabled: bool,
     pub coffee_prompt: bool,
     pub fuzzy_completion: bool,
+    /// Global, persistent: notify whenever a command in any tab runs long.
+    pub notify_long_commands: bool,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -44,6 +46,7 @@ impl Default for Settings {
             watermark_enabled: true,
             coffee_prompt: false,
             fuzzy_completion: false,
+            notify_long_commands: false,
         }
     }
 }
@@ -122,8 +125,10 @@ impl Settings {
             (false, true) => "Italic",
             (false, false) => "Regular",
         };
+        // clipboard-write = allow (Ghostty's default): TUIs like Textual copy
+        // their own selection via OSC 52. Reads stay behind the deny-by-default policy.
         let mut s = format!(
-            "background = #{:06x}\nforeground = #{:06x}\ncursor-color = #{:06x}\nselection-background = #{:06x}\nselection-foreground = #{:06x}\nfont-family = \"{}\"\nfont-style = {}\nfont-size = {}\nadjust-cell-height = {}\nwindow-padding-x = 12\nwindow-padding-y = 10\nscrollback-limit-bytes = 20000000\nshell-integration = none\nclipboard-read = ask\nclipboard-write = deny\ncopy-on-select = false\n",
+            "background = #{:06x}\nforeground = #{:06x}\ncursor-color = #{:06x}\nselection-background = #{:06x}\nselection-foreground = #{:06x}\nfont-family = \"{}\"\nfont-style = {}\nfont-size = {}\nadjust-cell-height = {}\nwindow-padding-x = 12\nwindow-padding-y = 10\nscrollback-limit-bytes = 20000000\nshell-integration = none\nclipboard-read = ask\nclipboard-write = allow\ncopy-on-select = false\n",
             c.bg, c.fg, c.accent, c.selection, c.fg, font, style, self.font_size, self.line_adjust
         );
         if cascadia {
@@ -333,6 +338,8 @@ mod tests {
         assert!(settings.spotify_client_id.is_empty());
         assert!(settings.daily_quote_visible && settings.watermark_enabled);
         assert!(!settings.coffee_prompt && !settings.fuzzy_completion);
+        // Settings saved before this option existed default to off.
+        assert!(!settings.notify_long_commands);
         assert!(
             !settings
                 .terminal_config("/tmp/logo.png")
@@ -371,9 +378,12 @@ mod tests {
         hidden.watermark_enabled = false;
         hidden.coffee_prompt = true;
         hidden.fuzzy_completion = true;
+        hidden.notify_long_commands = true;
         let opted_in: Settings =
             serde_json::from_slice(&serde_json::to_vec(&hidden).unwrap()).unwrap();
         assert!(opted_in.coffee_prompt && opted_in.fuzzy_completion);
+        // The global notification choice survives a restart.
+        assert!(opted_in.notify_long_commands);
         assert!(
             hidden
                 .terminal_config("/tmp/logo.png")

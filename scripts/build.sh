@@ -1,6 +1,12 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# Keep on-demand builds pinned, including direct callers outside package.sh.
+locked=false
+for arg in "$@"; do
+  if [[ "$arg" == --locked || "$arg" == --frozen ]]; then locked=true; fi
+done
+if ! $locked; then set -- --locked "$@"; fi
 ./scripts/bootstrap.sh
 export ZIG="$PWD/.tools/zig/zig"
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}"

@@ -68,6 +68,12 @@ pub enum Command {
     Previous,
     Volume(u8),
     Seek(u64),
+    Search {
+        query: String,
+    },
+    PlayTrack {
+        uri: String,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -78,6 +84,10 @@ pub enum Event {
     },
     Connected,
     Playback(Option<Playback>),
+    SearchResults {
+        query: String,
+        tracks: Vec<Track>,
+    },
     /// In-memory authority is cleared; credential deletion is still pending.
     /// The UI must remain opted out and allow Disconnect to retry after an error.
     Stopped,
@@ -103,6 +113,15 @@ pub struct Playback {
     pub device: String,
     pub can_control: bool,
     pub track_url: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Track {
+    pub uri: String,
+    pub title: String,
+    pub artist: String,
+    pub duration_ms: u64,
+    pub playable: bool,
 }
 
 pub struct Spotify {
@@ -318,6 +337,21 @@ impl Worker {
                 if matches!(command, Command::Refresh) {
                     return self.playback();
                 }
+                if let Command::Search { query } = command {
+                    return self.search(&query);
+                }
+                if let Command::PlayTrack { uri } = command {
+                    if !valid_track_uri(&uri) {
+                        return Err("Choose a valid Spotify track from search results.".into());
+                    }
+                    let response = self.player_request(
+                        Method::PUT,
+                        "/play",
+                        Some(serde_json::json!({"uris": [uri]})),
+                    )?;
+                    self.check_status(response.status().as_u16(), response.headers(), false)?;
+                    return self.playback();
+                }
                 let (method, endpoint) = match command {
                     Command::Toggle { playing } => {
                         (Method::PUT, if playing { "/pause" } else { "/play" }.into())
@@ -335,7 +369,7 @@ impl Worker {
                 };
                 // Never replay a mutation after 401, 429 or a network failure. In
                 // particular, replaying next/previous could skip multiple tracks.
-                let response = self.player_request(method, &endpoint)?;
+                let response = self.player_request(method, &endpoint, None)?;
                 self.check_status(response.status().as_u16(), response.headers(), false)?;
                 self.playback()
             }
@@ -713,7 +747,7 @@ impl Worker {
         let operation = if authorization {
             "authorization"
         } else {
-            "playback"
+            "API"
         };
         let message = format!("Spotify {operation} request failed (HTTP {status}). {message}");
         if authorization && matches!(status, 400 | 401) {
@@ -725,15 +759,22 @@ impl Worker {
         Err(self.defer_retry(message, delay))
     }
 
-    fn build_player_request(&mut self, method: Method, endpoint: &str) -> Result<Request> {
+    fn build_player_request(
+        &mut self,
+        method: Method,
+        endpoint: &str,
+        body: Option<Value>,
+    ) -> Result<Request> {
         let access = self.access.clone().ok_or("Connect Spotify first.")?;
         let empty_control = method == Method::PUT || method == Method::POST;
         let mut request = self
             .http()?
             .request(method, format!("{API_URL}{endpoint}"))
             .bearer_auth(access);
-        if empty_control {
-            // All current control endpoints use query parameters or no payload.
+        if let Some(body) = body {
+            request = request.json(&body);
+        } else if empty_control {
+            // Controls without a JSON payload use query parameters or no payload.
             // Explicitly frame the empty body: Spotify can reject an absent
             // Content-Length with HTTP 411 even though the payload is empty.
             request = request.header(CONTENT_LENGTH, "0").body("");
@@ -743,10 +784,42 @@ impl Worker {
             .map_err(|_| "Could not build Spotify playback request.".into())
     }
 
-    fn player_request(&mut self, method: Method, endpoint: &str) -> Result<Response> {
-        let request = self.build_player_request(method, endpoint)?;
+    fn player_request(
+        &mut self,
+        method: Method,
+        endpoint: &str,
+        body: Option<Value>,
+    ) -> Result<Response> {
+        let request = self.build_player_request(method, endpoint, body)?;
         let response = self.http()?.execute(request);
         self.network_result(response)
+    }
+
+    fn build_search_request(&mut self, query: &str) -> Result<Request> {
+        let query = query.trim();
+        if query.is_empty() || query.len() > 1024 || query.chars().any(char::is_control) {
+            return Err("Enter a song or artist name (up to 1024 bytes).".into());
+        }
+        let access = self.access.clone().ok_or("Connect Spotify first.")?;
+        self.http()?
+            .get("https://api.spotify.com/v1/search")
+            .bearer_auth(access)
+            .query(&[("q", query), ("type", "track"), ("limit", "10")])
+            .build()
+            .map_err(|_| "Could not build Spotify search request.".into())
+    }
+
+    fn search(&mut self, query: &str) -> Result<()> {
+        let request = self.build_search_request(query)?;
+        let response = self.http()?.execute(request);
+        let response = self.network_result(response)?;
+        self.check_status(response.status().as_u16(), response.headers(), false)?;
+        let tracks = parse_tracks(&self.response_bytes(response)?)?;
+        self.emit(Event::SearchResults {
+            query: query.trim().into(),
+            tracks,
+        });
+        Ok(())
     }
 
     fn response_bytes(&mut self, response: impl Read) -> Result<Vec<u8>> {
@@ -773,7 +846,7 @@ impl Worker {
             return Ok(());
         }
         // Without additional_types, Spotify reports podcast episodes as item: null.
-        let response = self.player_request(Method::GET, "?additional_types=track,episode")?;
+        let response = self.player_request(Method::GET, "?additional_types=track,episode", None)?;
         let status = response.status().as_u16();
         self.check_status(status, response.headers(), false)?;
         let body = if status == 204 {
@@ -794,6 +867,47 @@ struct TokenResponse {
     expires_in: u64,
     refresh_token: Option<String>,
     scope: Option<String>,
+}
+
+fn valid_track_uri(uri: &str) -> bool {
+    uri.strip_prefix("spotify:track:")
+        .is_some_and(|id| id.len() == 22 && id.bytes().all(|byte| byte.is_ascii_alphanumeric()))
+}
+
+fn parse_tracks(body: &[u8]) -> Result<Vec<Track>> {
+    let value: Value =
+        serde_json::from_slice(body).map_err(|_| "Spotify returned invalid search data.")?;
+    let items = value["tracks"]["items"]
+        .as_array()
+        .ok_or("Spotify returned invalid search data.")?;
+    Ok(items
+        .iter()
+        .take(10)
+        .filter_map(|item| {
+            let uri = item["uri"].as_str().filter(|uri| valid_track_uri(uri))?;
+            let title = item["name"]
+                .as_str()
+                .filter(|title| !title.trim().is_empty())?;
+            Some(Track {
+                uri: uri.into(),
+                title: title.into(),
+                artist: item["artists"]
+                    .as_array()
+                    .map(|artists| {
+                        artists
+                            .iter()
+                            .filter_map(|artist| artist["name"].as_str())
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    })
+                    .unwrap_or_default(),
+                duration_ms: item["duration_ms"].as_u64().unwrap_or(0),
+                playable: item["is_playable"].as_bool() != Some(false)
+                    && item["is_local"].as_bool() != Some(true)
+                    && item["restrictions"]["reason"].is_null(),
+            })
+        })
+        .collect())
 }
 
 fn parse_playback(status: u16, body: &[u8]) -> Result<Option<Playback>> {
@@ -1107,6 +1221,12 @@ mod tests {
                 client_id: "a".repeat(32),
             },
             Command::Refresh,
+            Command::Search {
+                query: "fixture".into(),
+            },
+            Command::PlayTrack {
+                uri: "spotify:track:4iV5W9uYEdYUVa79Axb7Rh".into(),
+            },
             Command::Disconnect {
                 client_id: "a".repeat(32),
             },
@@ -1120,7 +1240,7 @@ mod tests {
     }
 
     #[test]
-    fn empty_playback_controls_send_explicit_length_on_the_wire() {
+    fn playback_controls_send_correct_body_length_on_the_wire() {
         let mut worker = Worker::new(
             Arc::new(Mutex::new(VecDeque::new())),
             Arc::new(AtomicBool::new(false)),
@@ -1133,17 +1253,26 @@ mod tests {
                 .build()
                 .unwrap(),
         );
-        for (method, endpoint) in [
-            (Method::PUT, "/pause"),
-            (Method::PUT, "/play"),
-            (Method::POST, "/next"),
-            (Method::POST, "/previous"),
-            (Method::PUT, "/volume?volume_percent=50"),
-            (Method::PUT, "/seek?position_ms=15000"),
-            (Method::GET, ""),
+        for (method, endpoint, body) in [
+            (Method::PUT, "/pause", None),
+            (Method::PUT, "/play", None),
+            (
+                Method::PUT,
+                "/play",
+                Some(serde_json::json!({"uris": ["spotify:track:4iV5W9uYEdYUVa79Axb7Rh"]})),
+            ),
+            (Method::POST, "/next", None),
+            (Method::POST, "/previous", None),
+            (Method::PUT, "/volume?volume_percent=50", None),
+            (Method::PUT, "/seek?position_ms=15000", None),
+            (Method::GET, "", None),
         ] {
+            let expected_body = body
+                .as_ref()
+                .map(|value| serde_json::to_vec(value).unwrap())
+                .unwrap_or_default();
             let mut request = worker
-                .build_player_request(method.clone(), endpoint)
+                .build_player_request(method.clone(), endpoint, body)
                 .unwrap();
             let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
             listener.set_nonblocking(true).unwrap();
@@ -1186,8 +1315,13 @@ mod tests {
                 let framed = if headers.starts_with("get ") {
                     length.is_none()
                 } else {
-                    length.is_some_and(|v| v.trim() == "0")
+                    length.and_then(|v| v.trim().parse::<usize>().ok()) == Some(expected_body.len())
                 };
+                if framed {
+                    let mut body = vec![0; expected_body.len()];
+                    stream.read_exact(&mut body).unwrap();
+                    assert_eq!(body, expected_body);
+                }
                 let status = if framed {
                     "204 No Content"
                 } else {
@@ -1204,9 +1338,54 @@ mod tests {
             assert_eq!(
                 response.status().as_u16(),
                 204,
-                "{method} {endpoint} lacks correct empty-body framing"
+                "{method} {endpoint} lacks correct body framing"
             );
         }
+    }
+
+    #[test]
+    fn track_search_encodes_queries_and_filters_invalid_results() {
+        let mut worker = offline_worker();
+        worker.access = Some("local-fixture-token".into());
+        let request = worker
+            .build_search_request("  दिल & coffee / रात  ")
+            .unwrap();
+        assert_eq!(request.url().host_str(), Some("api.spotify.com"));
+        assert_eq!(request.url().path(), "/v1/search");
+        assert_eq!(request.method(), Method::GET);
+        assert_eq!(
+            request.url().query_pairs().collect::<Vec<_>>(),
+            vec![
+                ("q".into(), "दिल & coffee / रात".into()),
+                ("type".into(), "track".into()),
+                ("limit".into(), "10".into())
+            ]
+        );
+        for query in [" ", "bad\0query", &"a".repeat(1025)] {
+            assert!(worker.build_search_request(query).is_err());
+        }
+        let uri = "spotify:track:4iV5W9uYEdYUVa79Axb7Rh";
+        assert!(valid_track_uri(uri));
+        assert!(!valid_track_uri("spotify:album:4iV5W9uYEdYUVa79Axb7Rh"));
+        let body = serde_json::json!({"tracks": {"items": [
+            null, {"name": "Missing URI"}, {"uri": "spotify:track:invalid", "name": "Invalid"},
+            {"uri": uri, "name": "Coffee fixture", "artists": [{"name": "Test artist"}], "duration_ms": 180000},
+            {"uri": uri, "name": "Restricted", "restrictions": {"reason": "market"}}
+        ]}});
+        let tracks = parse_tracks(&serde_json::to_vec(&body).unwrap()).unwrap();
+        assert_eq!(tracks.len(), 2);
+        assert_eq!(tracks[0].uri, uri);
+        assert_eq!(tracks[0].title, "Coffee fixture");
+        assert_eq!(tracks[0].artist, "Test artist");
+        assert_eq!(tracks[0].duration_ms, 180000);
+        assert!(tracks[0].playable);
+        assert!(!tracks[1].playable);
+        assert!(
+            parse_tracks(br#"{"tracks":{"items":[]}}"#)
+                .unwrap()
+                .is_empty()
+        );
+        assert!(parse_tracks(br#"{"tracks":null}"#).is_err());
     }
 
     fn offline_worker() -> Worker {

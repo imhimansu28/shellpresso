@@ -16,24 +16,45 @@ and a few small comforts I wanted in my daily terminal.
 
 - **Real terminal tabs** – each tab is a native Ghostty surface running your normal
   interactive `zsh`. Your `.zshrc`, plugins, prompt and aliases load as usual and are
-  never edited. Up to 8 tabs and a two-pane split.
-- **Smart tab titles** – the folder name when idle; the running program plus a live
-  timer (e.g. `cargo  12.40s`) while a command runs.
-- **Command history** – every finished command is saved with its duration, exit code
-  and folder (local SQLite, last 10,000). Commands starting with a space, or matching
-  your `HISTORY_IGNORE`, are skipped.
+  never edited. Up to 8 tabs (`⌘1`–`⌘8`) and a two-pane split. Exiting a shell closes
+  its tab; exiting the last shell closes the window.
+- **Smart tab titles** – the folder name when idle; the running program's name
+  (e.g. `cargo`) while a command runs. No ticking timer in the tab; unfocused tabs show
+  a quiet indicator dot if a background command exits non-zero until you return.
+- **Command history & pinned runbooks** – every finished command is saved with its
+  duration, exit code and folder (local SQLite, last 10,000). Commands starting with a
+  space, or matching your `HISTORY_IGNORE`, are skipped. Pin frequent commands per
+  directory and filter history by *All folders*, *This folder*, or *Pinned*.
 - **One search box** – search aliases, history and terminal output together, with
   All / Aliases / History / Output filters. Picking a result **inserts** it at the
   prompt; it never runs it.
+- **Git & Projects** – `⌘P` (or `⌘K` → *Git & Projects*, or Settings) shows an
+  explicit read-only local snapshot of changed files, worktrees and recent project
+  folders. Open modified files in a dedicated Neovim tab, insert safely quoted paths
+  without running, jump to an open project tab, or load a repo's `TODO.org` / `tasks.org`.
 - **Org task sidebar** – shows a `.org` file (TODO states, priorities, tags,
   dates, checklists). The sidebar is view-only; the ✏️ button opens the file in
   Neovim in its own tab, and the sidebar refreshes when you save.
 - **Themes & fonts** – Coffee, Dracula, Catppuccin, Nord, Gruvbox (dark / light hard);
   Cascadia Code with cursive italics and ligatures. Changes apply to open tabs.
+- **Done notifications** – a saved Settings option notifies when any command in
+  any tab takes 10 seconds or more; `⌘K` → *Notify when command finishes* covers
+  a single command regardless of length.
+- **Port Doctor** – `⌘K` → *Port Doctor*, or Settings → *Port Doctor*. Filter local
+  TCP listeners by port, process, PID or working directory; inspect details, open a
+  localhost HTTP URL, or jump to the owning tab. Refresh takes a new snapshot.
+  Stop asks for confirmation and sends **SIGTERM only** to verified child processes
+  of open tabs, rechecking process identity and listener ownership first. It stops
+  the whole process, including its other ports. External services and terminal shells
+  are protected; a server may ignore SIGTERM or be restarted by its supervisor.
+  Discovery covers your macOS user, not UDP, remote hosts or container interiors.
+  No network probes, command/environment capture, sudo, force kill or persistence.
 - **Small extras** – one quote a day in the header (changes at 10 AM, offline),
-  completion notifications, a faint logo watermark, an optional Coffee Minimal
-  prompt (Powerlevel10k) and fuzzy Tab completion (fzf-tab).
-- **Optional Spotify remote** – play/pause/next in the header. Off by default.
+  a faint logo watermark, an optional Coffee Minimal prompt (Powerlevel10k) and
+  fuzzy Tab completion (fzf-tab).
+- **Optional Spotify remote** – play/pause/next in the header. Search songs or artists
+  in the Spotify drawer (Enter or Search), then use a result’s Play button to start
+  it on your active Spotify device. Premium required; off by default.
 
 | Search | Settings | Spotify |
 | --- | --- | --- |
@@ -72,7 +93,7 @@ flowchart TB
    hooks (`preexec`/`precmd`). The hooks append small NUL-separated records —
    *started*, *finished* (duration + exit code), *ready* (current folder) — to a file,
    and save a snapshot of the live aliases. The app reads these every 250 ms: that is
-   how tab titles, timers, history and alias search work without parsing dotfiles or
+   how tab titles, history and alias search work without parsing dotfiles or
    typing into your shell. The folder is deleted when the tab closes.
 4. **Storage.** History and the daily-quote cache live in SQLite; settings in a JSON
    file. Spotify tokens go to the macOS Keychain.
@@ -96,17 +117,25 @@ flowchart TB
 
 ```text
 src/
-  main.rs        startup, environment cleanup, fatal-error alert
-  app.rs         the window: tabs, header, sidebar, drawers, actions
-  app/smoke.rs   end-to-end test run inside the real app (--smoke-test)
-  terminal.rs    GPUI wrapper around one Ghostty surface (input, focus, clipboard)
-  shell.rs       per-tab zsh bridge: wrapper files, hooks, event parser
-  org.rs         Org file parser
-  store.rs       SQLite history + daily quote
-  settings.rs    settings, themes, generated Ghostty config
-  spotify.rs     Spotify Web API worker (PKCE, Keychain)
-  icons.rs       inline SVG icons
-assets/          daily quotes, shell scripts, watermark, Spotify logos
+  main.rs            startup, environment cleanup, fatal-error alert
+  app.rs             window lifecycle, tabs, header, drawer shell, actions
+  app/tasks.rs       Org task sidebar, file menu, dedicated Neovim launcher
+  app/search.rs      unified Search (aliases, history, pinned, output) & palette
+  app/git.rs         Git & Projects drawer UI
+  app/ports.rs       Port Doctor drawer UI
+  app/settings_ui.rs grouped Settings drawer UI
+  app/music.rs       Spotify header mini-player & drawer UI
+  app/smoke.rs       end-to-end test run inside the real app (--smoke-test)
+  terminal.rs        GPUI wrapper around one Ghostty surface (input, focus, clipboard)
+  shell.rs           per-tab zsh bridge: wrapper files, hooks, event parser
+  git.rs             read-only local Git status, worktree & project discovery
+  ports.rs           local TCP listener discovery & safe termination
+  org.rs             Org file parser
+  store.rs           SQLite history, pinned runbooks & daily quote
+  settings.rs        settings, themes, generated Ghostty config
+  spotify.rs         Spotify Web API worker (PKCE, Keychain)
+  icons.rs           inline SVG icons
+assets/              daily quotes, shell scripts (including integration.zsh), watermark, Spotify logos
 scripts/         bootstrap, build, package, install, smoke
 vendor/          gpui-libghostty, gpui-pre, fzf-tab (local changes: vendor/PATCHES.md)
 ```
@@ -140,8 +169,10 @@ cargo test --locked
 | Action | Keys |
 | --- | --- |
 | New tab / close tab | `⌘T` / `⌘W` |
+| Jump to tab 1–8 | `⌘1` – `⌘8` |
 | Next / previous tab | `⌘⇧]` / `⌘⇧[` |
 | Split | `⌘D` |
+| Git & Projects | `⌘P` |
 | Search (history / aliases / output) | `⌘⇧H` / `⌘⇧A` / `⌘F` |
 | Command palette | `⌘K` |
 | Tasks sidebar | `⌘B` |
@@ -159,9 +190,12 @@ All other keys (`Ctrl+C`, `Ctrl+R`, `Tab`, …) go straight to the shell.
 - Terminal output and keystrokes are never saved. Saved history can be turned off or
   cleared in Settings; your own zsh history is separate.
 - Org files are only read; source blocks are never run.
+- Programs in the terminal may **copy** to the clipboard (OSC 52, used by TUIs such
+  as Textual apps) but can't read it. Pasting multi-line text asks first.
 - Spotify is opt-in. To use it, create a Spotify developer app with redirect URI
   `http://127.0.0.1:43821/callback`, paste its Client ID in the Spotify drawer and log
-  in. Only playback requests are sent to Spotify.
+  in. Only Spotify authorization, playback requests and explicitly submitted song
+  searches are sent to Spotify—not terminal commands, history or Org contents.
 
 ## Credits
 

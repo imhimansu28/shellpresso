@@ -35,6 +35,11 @@ pub struct HistoryEntry {
     pub duration: f64,
     pub exit_code: i32,
 }
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PinnedCommand {
+    pub command: String,
+    pub cwd: String,
+}
 pub struct History {
     db: Connection,
 }
@@ -53,6 +58,9 @@ impl History {
         db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA busy_timeout=2000; CREATE TABLE IF NOT EXISTS commands (id INTEGER PRIMARY KEY, session TEXT NOT NULL, command TEXT NOT NULL, cwd TEXT NOT NULL, started_at REAL NOT NULL, duration REAL NOT NULL, exit_code INTEGER NOT NULL); CREATE INDEX IF NOT EXISTS commands_time ON commands(started_at DESC);")?;
         db.execute_batch(
             "CREATE TABLE IF NOT EXISTS daily_quotes (day TEXT PRIMARY KEY, quote TEXT NOT NULL);",
+        )?;
+        db.execute_batch(
+            "CREATE TABLE IF NOT EXISTS pinned_commands (command TEXT NOT NULL, cwd TEXT NOT NULL, pinned_at REAL NOT NULL, PRIMARY KEY (command, cwd));",
         )?;
         Ok(Self { db })
     }
@@ -129,6 +137,62 @@ impl History {
     pub fn clear(&self) -> Result<()> {
         self.db.execute("DELETE FROM commands", [])?;
         Ok(())
+    }
+
+    /// Toggles a pinned command bookmark for `cwd`; returns `true` when pinned.
+    pub fn toggle_pin(&self, command: &str, cwd: &str) -> Result<bool> {
+        let removed = self.db.execute(
+            "DELETE FROM pinned_commands WHERE command = ?1 AND cwd = ?2",
+            params![command, cwd],
+        )?;
+        // Only insert when no existing bookmark was removed, so the call acts as a toggle.
+        if removed > 0 {
+            return Ok(false);
+        }
+        let now = chrono::Utc::now().timestamp_millis() as f64 / 1000.0;
+        self.db.execute(
+            "INSERT INTO pinned_commands(command, cwd, pinned_at) VALUES (?1, ?2, ?3)",
+            params![command, cwd, now],
+        )?;
+        Ok(true)
+    }
+
+    pub fn pinned(&self, query: &str) -> Result<Vec<PinnedCommand>> {
+        let query = query.to_lowercase();
+        let mut stmt = self
+            .db
+            .prepare("SELECT command, cwd FROM pinned_commands ORDER BY pinned_at DESC")?;
+        let rows = stmt.query_map([], |r| {
+            Ok(PinnedCommand {
+                command: r.get(0)?,
+                cwd: r.get(1)?,
+            })
+        })?;
+        let mut matches = Vec::new();
+        for row in rows {
+            let row = row?;
+            if row.command.to_lowercase().contains(&query)
+                || row.cwd.to_lowercase().contains(&query)
+            {
+                matches.push(row);
+                if matches.len() == 200 {
+                    break;
+                }
+            }
+        }
+        Ok(matches)
+    }
+
+    pub fn recent_directories(&self, limit: usize) -> Result<Vec<String>> {
+        let mut stmt = self.db.prepare(
+            "SELECT cwd FROM commands GROUP BY cwd ORDER BY MAX(started_at) DESC LIMIT ?1",
+        )?;
+        let rows = stmt.query_map([limit as i64], |r| r.get(0))?;
+        let mut dirs = Vec::new();
+        for row in rows {
+            dirs.push(row?);
+        }
+        Ok(dirs)
     }
 }
 pub fn duration(seconds: f64) -> String {
@@ -285,5 +349,38 @@ mod tests {
         assert_eq!(duration(59.996), "1m 00s");
         h.clear().unwrap();
         assert!(h.recent("").unwrap().is_empty());
+    }
+
+    #[test]
+    fn pinned_commands_and_recent_directories_persist_independently() {
+        let h = History::open(Path::new(":memory:")).unwrap();
+        assert!(h.toggle_pin("cargo test --locked", "/work/app").unwrap());
+        assert!(h.toggle_pin("echo CAFÉ", "/work/ÜBER").unwrap());
+        assert_eq!(h.pinned("").unwrap().len(), 2);
+        assert_eq!(h.pinned("café").unwrap()[0].command, "echo CAFÉ");
+        assert_eq!(h.pinned("über").unwrap().len(), 1);
+        // Clearing regular command history must preserve explicit pinned runbooks.
+        h.clear().unwrap();
+        assert_eq!(h.pinned("").unwrap().len(), 2);
+        assert!(!h.toggle_pin("cargo test --locked", "/work/app").unwrap());
+        assert_eq!(h.pinned("").unwrap().len(), 1);
+
+        for (ts, cwd) in [(1.0, "/tmp/a"), (2.0, "/tmp/b"), (3.0, "/tmp/a")] {
+            h.record(
+                "s",
+                &HistoryEntry {
+                    command: "ls".into(),
+                    cwd: cwd.into(),
+                    started_at: ts,
+                    duration: 0.1,
+                    exit_code: 0,
+                },
+            )
+            .unwrap();
+        }
+        assert_eq!(
+            h.recent_directories(10).unwrap(),
+            vec!["/tmp/a".to_string(), "/tmp/b".to_string()]
+        );
     }
 }

@@ -68,6 +68,9 @@ impl Terminal {
                 _subscriptions: subscriptions,
             };
             terminal.sync_focus(window);
+            // Start servicing Ghostty wakeups on spawn so background tabs
+            // opened and switched away before first paint still detect exit.
+            terminal.start_ticking(cx);
             terminal
         }))
     }
@@ -122,12 +125,6 @@ impl Terminal {
         Ok(())
     }
 
-    pub fn paste(&mut self) {
-        self.surface
-            .send_key(KeyAction::Press, "v", None, Modifiers::SUPER);
-        self.surface
-            .send_key(KeyAction::Release, "v", None, Modifiers::SUPER);
-    }
     pub fn send_enter(&mut self) {
         self.surface
             .send_key(KeyAction::Press, "enter", None, Modifiers::empty());

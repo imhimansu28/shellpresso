@@ -8,6 +8,7 @@ description = "A native developer terminal with Org tasks, history and zsh integ
 
 [dependencies]
 anyhow = "1"
+libc = "=0.2.191"
 gpui = { package = "gpui-pre", version = "=0.3.4" }
 gpui_platform = { package = "gpui-pre-platform", version = "=0.3.4", features = ["runtime_shaders", "font-kit"] }
 gpui-libghostty = "=0.3.1"

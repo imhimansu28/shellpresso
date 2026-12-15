@@ -1,6 +1,8 @@
 mod app;
+mod git;
 mod icons;
 mod org;
+mod ports;
 mod settings;
 mod shell;
 mod spotify;
