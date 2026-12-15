@@ -49,6 +49,27 @@ impl Workspace {
             )
     }
 
+    fn radio_option(
+        &self,
+        id: impl Into<ElementId>,
+        label: &'static str,
+        selected: bool,
+    ) -> Stateful<Div> {
+        let c = self.settings.colors();
+        self.button(id, label)
+            .justify_between()
+            .role(Role::RadioButton)
+            .aria_toggled(if selected {
+                Toggled::True
+            } else {
+                Toggled::False
+            })
+            .when(selected, |d| {
+                d.bg(rgb(c.selection))
+                    .child(Icon::Check.view().text_color(rgb(c.accent)))
+            })
+    }
+
     pub(super) fn settings_panel(
         &self,
         mut body: Stateful<Div>,
@@ -182,18 +203,7 @@ impl Workspace {
                 for (index, theme) in THEMES.iter().enumerate() {
                     let selected = self.settings.theme == index;
                     content = content.child(
-                        self.button(("theme", index), theme.name)
-                            .justify_between()
-                            .role(Role::RadioButton)
-                            .aria_toggled(if selected {
-                                Toggled::True
-                            } else {
-                                Toggled::False
-                            })
-                            .when(selected, |d| {
-                                d.bg(rgb(c.selection))
-                                    .child(Icon::Check.view().text_color(rgb(c.accent)))
-                            })
+                        self.radio_option(("theme", index), theme.name, selected)
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.settings.theme = index;
                                 this.apply_settings(cx);
@@ -225,18 +235,7 @@ impl Workspace {
                 {
                     let selected = self.settings.font_family == font;
                     content = content.child(
-                        self.button(("font", index), font)
-                            .justify_between()
-                            .role(Role::RadioButton)
-                            .aria_toggled(if selected {
-                                Toggled::True
-                            } else {
-                                Toggled::False
-                            })
-                            .when(selected, |d| {
-                                d.bg(rgb(c.selection))
-                                    .child(Icon::Check.view().text_color(rgb(c.accent)))
-                            })
+                        self.radio_option(("font", index), font, selected)
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.settings.font_family = font.into();
                                 this.settings.italic =

@@ -24,6 +24,7 @@ pub enum Icon {
     Bell,
     ChevronRight,
     ChevronDown,
+    ChevronUp,
     Check,
     Circle,
     Square,
@@ -31,6 +32,7 @@ pub enum Icon {
     Pin,
     Git,
     Split,
+    Layers,
 }
 
 /// Wraps path data in the shared 24px stroke frame at compile time, so
@@ -56,6 +58,7 @@ impl Icon {
             ),
             Self::ChevronRight => icon!(r#"<path d="m9 5 7 7-7 7"/>"#),
             Self::ChevronDown => icon!(r#"<path d="m5 9 7 7 7-7"/>"#),
+            Self::ChevronUp => icon!(r#"<path d="m19 15-7-7-7 7"/>"#),
             Self::Edit => icon!(r#"<path d="m15 5 4 4M4 20l4-1L20 7a2.8 2.8 0 0 0-4-4L4 15Z"/>"#),
             Self::Circle => icon!(r#"<circle cx="12" cy="12" r="8"/>"#),
             Self::Square => icon!(r#"<rect x="4" y="4" width="16" height="16" rx="2"/>"#),
@@ -97,6 +100,9 @@ impl Icon {
             Self::Split => {
                 icon!(r#"<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/>"#)
             }
+            Self::Layers => icon!(
+                r#"<path d="m12 3 9 4.5-9 4.5-9-4.5L12 3Z"/><path d="m3 12 9 4.5 9-4.5"/><path d="m3 16.5 9 4.5 9-4.5"/>"#
+            ),
         }
     }
 

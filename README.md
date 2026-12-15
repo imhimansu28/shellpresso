@@ -16,8 +16,10 @@ and a few small comforts I wanted in my daily terminal.
 
 - **Real terminal tabs** – each tab is a native Ghostty surface running your normal
   interactive `zsh`. Your `.zshrc`, plugins, prompt and aliases load as usual and are
-  never edited. Up to 8 tabs (`⌘1`–`⌘8`) and a two-pane split. Exiting a shell closes
-  its tab; exiting the last shell closes the window.
+  never edited. Up to 8 tabs (`⌘1`–`⌘8`), drag-and-drop or `⌃⌘←` / `⌃⌘→` tab
+  reordering, color-coded collapsible multi-tab groups (`⌘⇧G` or right-click a tab,
+  ungrouping never closes shells), and a two-pane split. Exiting a shell closes its tab;
+  exiting the last shell closes the window.
 - **Smart tab titles** – the folder name when idle; the running program's name
   (e.g. `cargo`) while a command runs. No ticking timer in the tab; unfocused tabs show
   a quiet indicator dot if a background command exits non-zero until you return.
@@ -52,9 +54,10 @@ and a few small comforts I wanted in my daily terminal.
 - **Small extras** – one quote a day in the header (changes at 10 AM, offline),
   a faint logo watermark, an optional Coffee Minimal prompt (Powerlevel10k) and
   fuzzy Tab completion (fzf-tab).
-- **Optional Spotify remote** – play/pause/next in the header. Search songs or artists
-  in the Spotify drawer (Enter or Search), then use a result’s Play button to start
-  it on your active Spotify device. Premium required; off by default.
+- **Optional Spotify remote** – manual sync/refresh and play/pause/next in the
+  header (no background polling or automatic retries). Search songs or artists in
+  the Spotify drawer (Enter or Search), then use a result’s Play button to start it
+  on your active Spotify device. Premium required; off by default.
 
 | Search | Settings | Spotify |
 | --- | --- | --- |

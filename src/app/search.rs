@@ -55,6 +55,7 @@ pub(super) enum PaletteAction {
     Tasks,
     Notify,
     LongNotify,
+    MoveTab(isize),
     Switch(String),
     Insert(String),
 }
@@ -217,6 +218,27 @@ impl Workspace {
                 Icon::Edit,
                 Some("Cmd+Shift+R"),
                 PaletteAction::Open(Drawer::Rename),
+            ),
+            (
+                "Tab groups & reorder",
+                "Group multiple tabs · collapse or rearrange order",
+                Icon::Layers,
+                Some("Cmd+Shift+G"),
+                PaletteAction::Open(Drawer::TabGroups),
+            ),
+            (
+                "Move tab left",
+                "Rearrange active tab toward the left",
+                Icon::ChevronUp,
+                Some("Ctrl+Cmd+←"),
+                PaletteAction::MoveTab(-1),
+            ),
+            (
+                "Move tab right",
+                "Rearrange active tab toward the right",
+                Icon::ChevronDown,
+                Some("Ctrl+Cmd+→"),
+                PaletteAction::MoveTab(1),
             ),
             (
                 "Toggle split",
@@ -383,6 +405,7 @@ impl Workspace {
             PaletteAction::Tasks => window.dispatch_action(Box::new(ToggleSidebar), cx),
             PaletteAction::Notify => self.toggle_completion(cx),
             PaletteAction::LongNotify => self.toggle_long_command_notifications(cx),
+            PaletteAction::MoveTab(delta) => self.move_current_tab(delta, window, cx),
             PaletteAction::Switch(id) => {
                 if let Some(index) = self.sessions.iter().position(|s| s.id == id) {
                     self.select_session(index, window, cx);
@@ -843,6 +866,10 @@ pub(super) fn search_entries(
                 || scope != HistoryScope::ThisFolder
                 || in_folder(&entry.cwd, active_cwd)
         });
+        let pinned_set: HashSet<(&str, &str)> = pinned
+            .iter()
+            .map(|pin| (pin.command.as_str(), pin.cwd.as_str()))
+            .collect();
         for entry in rows.take(200) {
             let date = chrono::DateTime::from_timestamp(entry.started_at as i64, 0)
                 .map(|date| {
@@ -851,9 +878,7 @@ pub(super) fn search_entries(
                         .to_string()
                 })
                 .unwrap_or_default();
-            let is_pinned = pinned
-                .iter()
-                .any(|pin| pin.command == entry.command && pin.cwd == entry.cwd);
+            let is_pinned = pinned_set.contains(&(entry.command.as_str(), entry.cwd.as_str()));
             entries.push(SearchEntry {
                 label: entry.command.clone(),
                 source: SearchFilter::History,

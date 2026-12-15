@@ -13,6 +13,7 @@ mod ports;
 mod search;
 mod settings_ui;
 mod smoke;
+mod tabs;
 mod tasks;
 
 use anyhow::{Context as _, Result};
@@ -29,6 +30,7 @@ use std::{
     path::PathBuf,
     time::{Duration, Instant, SystemTime},
 };
+use tabs::{DragTabChip, DraggedTab, TabGroupsState, group_color};
 use tasks::{TasksState, task_editor_command};
 
 actions!(
@@ -52,6 +54,9 @@ actions!(
         NotifyCompletion,
         ShowMusic,
         ShowGit,
+        ShowTabGroups,
+        MoveTabLeft,
+        MoveTabRight,
         SelectTab1,
         SelectTab2,
         SelectTab3,
@@ -72,6 +77,7 @@ enum Drawer {
     Music,
     Ports,
     Git,
+    TabGroups,
 }
 
 struct Session {
@@ -92,6 +98,7 @@ struct Session {
     notify_on_finish: bool,
     /// Non-zero exit code recorded while this tab was unfocused; cleared on focus.
     unseen_failure: Option<i32>,
+    group_id: Option<u64>,
 }
 
 pub struct Workspace {
@@ -121,6 +128,7 @@ pub struct Workspace {
     music: MusicState,
     port_doctor: ports::PortDoctor,
     git_doctor: GitDoctor,
+    tab_groups: TabGroupsState,
 }
 
 impl Workspace {
@@ -163,6 +171,7 @@ impl Workspace {
             music: MusicState::new(isolated),
             port_doctor: ports::PortDoctor::default(),
             git_doctor: GitDoctor::default(),
+            tab_groups: TabGroupsState::default(),
         };
         cx.on_blur(&this.tasks.menu_focus, window, |this, _, cx| {
             if this.tasks.menu.take().is_some() {
@@ -175,12 +184,8 @@ impl Workspace {
         this.reload_org();
         this.add_session(None, window, cx)?;
         if this.settings.spotify_enabled && !isolated {
-            this.music_request(
-                MusicCommand::Restore {
-                    client_id: this.settings.spotify_client_id.clone(),
-                },
-                cx,
-            );
+            this.music.status =
+                "Saved Spotify login is idle. Click Sync Spotify to check playback.".into();
         }
         Ok(this)
     }
@@ -309,6 +314,7 @@ impl Workspace {
             editor_file,
             notify_on_finish: false,
             unseen_failure: None,
+            group_id: None,
         });
         self.select_session(self.sessions.len() - 1, window, cx);
         Ok(())
@@ -323,6 +329,7 @@ impl Workspace {
         }
         self.active = index;
         self.set_target(index, cx);
+        self.expand_group_for_session(index);
         self.sessions[index].unseen_failure = None;
         self.sync_visibility(window, cx);
         cx.notify();
@@ -340,7 +347,9 @@ impl Workspace {
         if !self.session_visible(self.target) {
             self.set_target(self.active, cx);
         }
-        self.tabs_scroll.scroll_to_item(self.target);
+        if let Some(item) = self.tab_strip_index(self.target) {
+            self.tabs_scroll.scroll_to_item(item);
+        }
         for (i, s) in self.sessions.iter().enumerate() {
             let visible = self.session_visible(i);
             s.terminal.update(cx, |t, _| t.set_visible(visible));
@@ -374,7 +383,9 @@ impl Workspace {
             }
         }
         self.target = index;
-        self.tabs_scroll.scroll_to_item(index);
+        if let Some(item) = self.tab_strip_index(index) {
+            self.tabs_scroll.scroll_to_item(item);
+        }
     }
 
     fn close_drawer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -434,6 +445,14 @@ impl Workspace {
         }
         if drawer == Drawer::Git {
             self.refresh_git(cx);
+        }
+        if drawer == Drawer::TabGroups {
+            self.prune_empty_groups();
+            if self.tab_groups.selected_tabs.is_empty()
+                && let Some(active) = self.sessions.get(self.target)
+            {
+                self.tab_groups.selected_tabs.insert(active.id.clone());
+            }
         }
         cx.notify();
     }
@@ -622,7 +641,7 @@ impl Workspace {
         // ticking timer (it was distracting for long-lived editors/servers),
         // so a running command alone no longer forces a redraw.
         let live = (self.drawer == Some(Drawer::Search) && self.search.filter.includes_output())
-            || self.drawer == Some(Drawer::Music);
+            || (self.drawer == Some(Drawer::Music) && self.music.retry_remaining().is_some());
         if changed || live {
             cx.notify();
         }
@@ -743,6 +762,8 @@ impl Workspace {
             self.close_drawer(window, cx);
         }
         self.sessions.remove(index);
+        self.tab_groups.selected_tabs.remove(id);
+        self.prune_empty_groups();
         // Vector indices shift on removal; session identity must not.
         let target = self.sessions.iter().position(|s| s.id == target_id);
         self.active = self
@@ -752,6 +773,7 @@ impl Workspace {
             .or(target)
             .unwrap_or(index.min(self.sessions.len() - 1));
         self.target = target.unwrap_or(self.active);
+        self.expand_group_for_session(self.target);
         self.split &= self.sessions.len() > 1;
         self.sync_visibility(window, cx);
         cx.notify();
@@ -826,6 +848,11 @@ impl Workspace {
             cx.stop_propagation();
             return;
         }
+        if self.drawer == Some(Drawer::TabGroups) && e.keystroke.key == "enter" {
+            self.create_tab_group(window, cx);
+            cx.stop_propagation();
+            return;
+        }
         if self.drawer == Some(Drawer::Music) {
             if !self.music.connected && self.music.busy {
                 return;
@@ -833,6 +860,8 @@ impl Workspace {
             if e.keystroke.key == "enter" {
                 if self.music.connected {
                     self.search_music(cx);
+                } else if self.settings.spotify_enabled {
+                    self.sync_music(cx);
                 } else {
                     self.connect_music(cx);
                 }
@@ -849,6 +878,7 @@ impl Workspace {
                     | Drawer::Music
                     | Drawer::Ports
                     | Drawer::Git
+                    | Drawer::TabGroups
             )
         ) {
             return;
@@ -948,6 +978,19 @@ impl Workspace {
             .when(!label.is_empty(), |d| d.child(label))
     }
 
+    fn toolbar_icon_button(
+        &self,
+        id: impl Into<ElementId>,
+        icon: Icon,
+        label: &'static str,
+        selected: bool,
+    ) -> Stateful<Div> {
+        self.icon_button(id, icon, label, selected)
+            .min_h(px(28.))
+            .py(px(3.))
+            .px(px(7.))
+    }
+
     fn drawer(&self, cx: &mut Context<Self>) -> AnyElement {
         let c = self.settings.colors();
         let drawer = self.drawer.expect("drawer rendered only when open");
@@ -959,6 +1002,7 @@ impl Workspace {
             Drawer::Music => "Spotify",
             Drawer::Ports => "Port Doctor",
             Drawer::Git => "Git & Projects",
+            Drawer::TabGroups => "Tab groups & reorder",
         };
         let mut body = div()
             .id("drawer-scroll")
@@ -979,6 +1023,7 @@ impl Workspace {
             Drawer::Music => body.child(self.music_panel(cx)),
             Drawer::Ports => body.child(self.ports_panel(cx)),
             Drawer::Git => body.track_scroll(&self.search.scroll).child(self.git_panel(cx)),
+            Drawer::TabGroups => body.child(self.tab_groups_panel(cx)),
             Drawer::Search => self.search_panel(body, cx),
             Drawer::Settings => self.settings_panel(body, cx),
         };
@@ -1010,7 +1055,9 @@ impl Workspace {
                     ),
             );
         if drawer != Drawer::Settings
-            && !(drawer == Drawer::Music && !self.music.connected && self.music.busy)
+            && !(drawer == Drawer::Music
+                && !self.music.connected
+                && (self.music.busy || self.settings.spotify_enabled))
         {
             let query = if drawer == Drawer::Music && self.music.connected {
                 &self.music.query
@@ -1035,6 +1082,7 @@ impl Workspace {
                             Drawer::Palette => "Search commands, tabs, history…",
                             Drawer::Ports => "Filter by port, process, PID or directory…",
                             Drawer::Git => "Filter changed files or projects…",
+                            Drawer::TabGroups => "New group name (e.g. Backend)…",
                             _ => "Search… type here",
                         }
                         .to_string()
@@ -1144,7 +1192,92 @@ impl Render for Workspace {
             .min_w_0()
             .overflow_x_scroll()
             .track_scroll(&self.tabs_scroll);
+        let mut last_group_id = None;
+        let mut visible_tabs = 0usize;
         for (i, session) in self.sessions.iter().enumerate() {
+            if let Some(gid) = session.group_id
+                && last_group_id != Some(gid)
+                && let Some(group) = self.tab_group(gid)
+            {
+                let gcol = group_color(c, group.color);
+                let gname = group.name.clone();
+                let collapsed = group.collapsed;
+                let members = self
+                    .sessions
+                    .iter()
+                    .filter(|s| s.group_id == Some(gid))
+                    .count();
+                let contains_active =
+                    self.sessions.get(self.target).and_then(|s| s.group_id) == Some(gid);
+                tabs = tabs.child(
+                    div()
+                        .id(("tab-group", gid as usize))
+                        .flex_shrink_0()
+                        .min_h(px(28.))
+                        .px(px(8.))
+                        .py(px(3.))
+                        .rounded(px(5.))
+                        .cursor_pointer()
+                        .flex()
+                        .items_center()
+                        .gap(px(5.))
+                        .bg(rgba((gcol << 8) | 0x22))
+                        .border_b_2()
+                        .border_color(if collapsed && contains_active {
+                            rgb(gcol)
+                        } else {
+                            rgba((gcol << 8) | 0x88)
+                        })
+                        .drag_over::<DraggedTab>(move |style, _, _, _| {
+                            style.border_2().border_color(rgb(gcol))
+                        })
+                        .on_drop(cx.listener(move |this, dragged: &DraggedTab, w, cx| {
+                            this.drop_tab_on_group(&dragged.id, gid, w, cx);
+                        }))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.toggle_group_collapsed(gid, cx);
+                        }))
+                        .on_mouse_down(
+                            MouseButton::Right,
+                            cx.listener(move |this, _, w, cx| {
+                                cx.stop_propagation();
+                                this.open_tab_groups_for(None, w, cx);
+                            }),
+                        )
+                        .aria_label(format!(
+                            "Tab group {gname}, {members} tabs, {}",
+                            if collapsed { "collapsed" } else { "expanded" }
+                        ))
+                        .child(div().size(px(7.)).rounded_full().bg(rgb(gcol)))
+                        .child(
+                            div()
+                                .text_size(px(11.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(rgb(c.fg))
+                                .max_w(px(90.))
+                                .truncate()
+                                .child(gname),
+                        )
+                        .when(collapsed, |d| {
+                            d.child(
+                                div()
+                                    .text_size(px(10.))
+                                    .text_color(rgb(c.muted))
+                                    .child(format!("{members}")),
+                            )
+                        }),
+                );
+            }
+            last_group_id = session.group_id;
+            let group_tint = session
+                .group_id
+                .and_then(|gid| self.tab_group(gid))
+                .map(|g| (group_color(c, g.color), g.collapsed));
+            if group_tint.is_some_and(|(_, collapsed)| collapsed) {
+                continue;
+            }
+            visible_tabs += 1;
+
             let name = session_name(&session.cwd, &session.label, session.running.as_deref());
             let selected = i == self.target;
             let is_split_pair = self.split
@@ -1152,14 +1285,25 @@ impl Render for Workspace {
                 && i == (self.active + 1) % self.sessions.len()
                 && !selected;
             let close_id = session.id.clone();
+            let drag_id = session.id.clone();
+            let drop_id = session.id.clone();
+            let menu_id = session.id.clone();
+            let drag_label = name.clone();
+            let panel_bg = c.panel;
+            let panel_fg = c.fg;
+            let accent = c.accent;
             tabs = tabs.child(
                 div()
+                    .id(("tab-slot", i))
                     .flex()
                     .items_center()
                     .flex_shrink_0()
                     .min_w(px(150.))
                     .max_w(px(230.))
                     .border_b_2()
+                    .when_some(group_tint, |d, (gcol, _)| {
+                        d.border_t_2().border_color(rgb(gcol))
+                    })
                     .border_color(if selected {
                         rgb(c.accent)
                     } else if is_split_pair {
@@ -1168,6 +1312,19 @@ impl Render for Workspace {
                         rgb(c.bg)
                     })
                     .when(selected, |d| d.bg(rgba((c.accent << 8) | 0x12)))
+                    .drag_over::<DraggedTab>(move |style, _, _, _| {
+                        style.border_l_2().border_color(rgb(accent))
+                    })
+                    .on_drop(cx.listener(move |this, dragged: &DraggedTab, w, cx| {
+                        this.drop_tab_on_tab(&dragged.id, &drop_id, w, cx);
+                    }))
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |this, _, w, cx| {
+                            cx.stop_propagation();
+                            this.open_tab_groups_for(Some(menu_id.clone()), w, cx);
+                        }),
+                    )
                     .child(
                         self.control(("session", i))
                             .min_h(px(28.))
@@ -1184,6 +1341,20 @@ impl Render for Workspace {
                                 name,
                                 session.cwd
                             ))
+                            .on_drag(
+                                DraggedTab {
+                                    id: drag_id,
+                                    label: drag_label,
+                                },
+                                move |dragged, _, _, cx| {
+                                    cx.new(|_| DragTabChip {
+                                        label: dragged.label.clone(),
+                                        bg: panel_bg,
+                                        fg: panel_fg,
+                                        accent,
+                                    })
+                                },
+                            )
                             .child(
                                 div()
                                     .flex_shrink_0()
@@ -1240,10 +1411,7 @@ impl Render for Workspace {
                             ),
                     )
                     .child(
-                        self.icon_button(("close-session", i), Icon::Close, "", false)
-                            .min_h(px(28.))
-                            .py(px(3.))
-                            .px(px(7.))
+                        self.toolbar_icon_button(("close-session", i), Icon::Close, "", false)
                             .aria_label(format!("Close terminal tab {}", i + 1))
                             .on_click(cx.listener(move |this, _, w, cx| {
                                 cx.stop_propagation();
@@ -1268,7 +1436,9 @@ impl Render for Workspace {
                 0.
             }
             + 24.;
-        let wing_reserve = (160. + self.sessions.len() as f32 * 234.).max(right_reserve);
+        let wing_reserve =
+            (160. + visible_tabs as f32 * 234. + self.tab_groups.groups.len() as f32 * 110.)
+                .max(right_reserve);
         let quote_width = (f32::from(window.viewport_size().width) - 2. * wing_reserve).min(460.);
         let show_quote =
             self.settings.daily_quote_visible && self.daily_quote.is_some() && quote_width >= 260.;
@@ -1279,10 +1449,7 @@ impl Render for Workspace {
             .items_center()
             .gap(px(4.))
             .child(
-                self.icon_button("sidebar", Icon::Sidebar, "Tasks", self.settings.sidebar)
-                    .min_h(px(28.))
-                    .py(px(3.))
-                    .px(px(7.))
+                self.toolbar_icon_button("sidebar", Icon::Sidebar, "Tasks", self.settings.sidebar)
                     .on_click(cx.listener(|this, _, window, cx| this.toggle_sidebar(window, cx))),
             )
             .child(div().w(px(1.)).h(px(20.)).mx(px(4.)).bg(rgb(c.line)))
@@ -1295,10 +1462,7 @@ impl Render for Workspace {
                     .gap(px(4.))
                     .child(tabs)
                     .child(
-                        self.icon_button("new", Icon::Plus, "", false)
-                            .min_h(px(28.))
-                            .py(px(3.))
-                            .px(px(7.))
+                        self.toolbar_icon_button("new", Icon::Plus, "", false)
                             .aria_label("New terminal session (Command T)")
                             .on_click(cx.listener(|this, _, w, cx| this.new_session(w, cx))),
                     ),
@@ -1312,10 +1476,7 @@ impl Render for Workspace {
             .gap(px(4.))
             .when(self.sessions[self.target].notify_on_finish, |d| {
                 d.child(
-                    self.icon_button("completion-armed", Icon::Bell, "", true)
-                        .min_h(px(28.))
-                        .py(px(3.))
-                        .px(px(7.))
+                    self.toolbar_icon_button("completion-armed", Icon::Bell, "", true)
                         .aria_label("Cancel completion notification")
                         .on_click(cx.listener(|this, _, _, cx| this.toggle_completion(cx))),
                 )
@@ -1324,15 +1485,12 @@ impl Render for Workspace {
                 d.child(self.music_bar(music_width, cx))
             })
             .child(
-                self.icon_button(
+                self.toolbar_icon_button(
                     "find",
                     Icon::Search,
                     if icon_only { "" } else { "Search" },
                     self.drawer == Some(Drawer::Search),
                 )
-                .min_h(px(28.))
-                .py(px(3.))
-                .px(px(7.))
                 .aria_label("Search aliases, history and terminal output")
                 .on_click(cx.listener(|this, _, w, cx| {
                     if this.drawer == Some(Drawer::Search) {
@@ -1343,15 +1501,12 @@ impl Render for Workspace {
                 })),
             )
             .child(
-                self.icon_button(
+                self.toolbar_icon_button(
                     "settings",
                     Icon::Settings,
                     if icon_only { "" } else { "Settings" },
                     self.drawer == Some(Drawer::Settings),
                 )
-                .min_h(px(28.))
-                .py(px(3.))
-                .px(px(7.))
                 .aria_label("Settings and command palette (Command comma)")
                 .aria_description(self.status.clone())
                 .relative()
@@ -1442,6 +1597,11 @@ impl Render for Workspace {
                 }),
             )
             .on_action(cx.listener(|this, _: &ShowGit, w, cx| this.open_drawer(Drawer::Git, w, cx)))
+            .on_action(
+                cx.listener(|this, _: &ShowTabGroups, w, cx| this.open_tab_groups_for(None, w, cx)),
+            )
+            .on_action(cx.listener(|this, _: &MoveTabLeft, w, cx| this.move_current_tab(-1, w, cx)))
+            .on_action(cx.listener(|this, _: &MoveTabRight, w, cx| this.move_current_tab(1, w, cx)))
             .on_action(
                 cx.listener(|this, _: &RenameSession, w, cx| {
                     this.open_drawer(Drawer::Rename, w, cx)
@@ -1595,6 +1755,9 @@ pub fn run() -> Result<()> {
         cx.bind_keys([
             KeyBinding::new("cmd-k", ShowPalette, None),
             KeyBinding::new("cmd-p", ShowGit, None),
+            KeyBinding::new("cmd-shift-g", ShowTabGroups, None),
+            KeyBinding::new("ctrl-cmd-left", MoveTabLeft, None),
+            KeyBinding::new("ctrl-cmd-right", MoveTabRight, None),
             KeyBinding::new("cmd-shift-r", RenameSession, None),
             KeyBinding::new("cmd-shift-m", ShowMusic, None),
             KeyBinding::new("cmd-b", ToggleSidebar, None),
@@ -1635,6 +1798,9 @@ pub fn run() -> Result<()> {
                 items: vec![
                     MenuItem::action("New session", NewSession),
                     MenuItem::action("Rename tab…", RenameSession),
+                    MenuItem::action("Tab groups & reorder…", ShowTabGroups),
+                    MenuItem::action("Move tab left", MoveTabLeft),
+                    MenuItem::action("Move tab right", MoveTabRight),
                     MenuItem::action("Notify when command finishes", NotifyCompletion),
                     MenuItem::action("Split terminal", Split),
                     MenuItem::action("Next session", NextSession),

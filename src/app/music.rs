@@ -12,7 +12,6 @@ pub(super) struct MusicState {
     pub(super) status: String,
     pub(super) error: bool,
     pub(super) playback: Option<spotify::Playback>,
-    pub(super) polled: Instant,
     pub(super) retry: Option<(Instant, Duration)>,
 }
 
@@ -28,7 +27,6 @@ impl MusicState {
             status: "Connect your Spotify Premium account.".into(),
             error: false,
             playback: None,
-            polled: Instant::now(),
             retry: None,
         }
     }
@@ -37,6 +35,11 @@ impl MusicState {
         self.retry
             .and_then(|(start, delay)| delay.checked_sub(start.elapsed()))
             .filter(|delay| !delay.is_zero())
+    }
+
+    /// True when no Spotify request, disconnect cleanup, or rate-limit cooldown is active.
+    pub(super) fn is_ready(&self) -> bool {
+        !self.busy && !self.disconnect_pending && self.retry_remaining().is_none()
     }
 }
 
@@ -61,19 +64,21 @@ impl Workspace {
             cx.notify();
             return;
         }
-        if (self.music.busy || self.music.retry_remaining().is_some())
-            && !matches!(command, MusicCommand::Disconnect { .. })
-        {
+        if !self.music.is_ready() && !matches!(command, MusicCommand::Disconnect { .. }) {
             return;
         }
-        let searching = matches!(command, MusicCommand::Search { .. });
+        let status_override = match &command {
+            MusicCommand::Search { .. } => Some("Searching Spotify…"),
+            MusicCommand::Refresh => Some("Refreshing Spotify playback…"),
+            MusicCommand::Restore { .. } => Some("Checking saved Spotify login…"),
+            _ => None,
+        };
         match self.music.client.send(command) {
             Ok(()) => {
                 self.music.busy = true;
-                if searching {
-                    self.music.status = "Searching Spotify…".into();
+                if let Some(status) = status_override {
+                    self.music.status = status.into();
                 }
-                self.music.polled = Instant::now();
             }
             Err(error) => {
                 self.music.error = true;
@@ -81,6 +86,23 @@ impl Workspace {
             }
         }
         cx.notify();
+    }
+
+    pub(super) fn sync_music(&mut self, cx: &mut Context<Self>) {
+        // Explicit user-triggered sync only; ignore if disconnecting, busy, or cooling down.
+        if !self.music.is_ready() {
+            return;
+        }
+        if self.music.connected {
+            self.music_request(MusicCommand::Refresh, cx);
+        } else if self.settings.spotify_enabled {
+            self.music_request(
+                MusicCommand::Restore {
+                    client_id: self.settings.spotify_client_id.clone(),
+                },
+                cx,
+            );
+        }
     }
 
     pub(super) fn search_music(&mut self, cx: &mut Context<Self>) {
@@ -104,10 +126,7 @@ impl Workspace {
     }
 
     pub(super) fn connect_music(&mut self, cx: &mut Context<Self>) {
-        if self.music.busy
-            || self.music.disconnect_pending
-            || self.music.retry_remaining().is_some()
-        {
+        if !self.music.is_ready() {
             return;
         }
         let client_id = self.search.query.trim();
@@ -212,43 +231,12 @@ impl Workspace {
         }
     }
 
-    /// Returns whether any Spotify state visible in the UI changed.
+    /// Drains completed Spotify worker events. Never polls or retries automatically.
     pub(super) fn poll_music(&mut self) -> bool {
         let events = self.music.client.drain();
         let changed = !events.is_empty();
         for event in events {
             self.apply_music_event(event);
-        }
-        // A saved account whose startup restore failed transiently (offline,
-        // Spotify 5xx/429) retries Restore after its delay instead of staying
-        // disconnected until relaunch. Errors without a delay never auto-retry.
-        let restore = self.settings.spotify_enabled
-            && !self.music.connected
-            && self.music.error
-            && self.music.retry.is_some();
-        if (self.music.connected || restore)
-            && (self.settings.music_visible || self.drawer == Some(Drawer::Music))
-            && !self.music.busy
-            && self.music.retry_remaining().is_none()
-            && (!self.music.error || self.music.retry.is_some())
-            && self.music.polled.elapsed() >= Duration::from_secs(5)
-        {
-            self.music.polled = Instant::now();
-            let command = if self.music.connected {
-                MusicCommand::Refresh
-            } else {
-                MusicCommand::Restore {
-                    client_id: self.settings.spotify_client_id.clone(),
-                }
-            };
-            match self.music.client.send(command) {
-                Ok(()) => self.music.busy = true,
-                Err(error) => {
-                    self.music.error = true;
-                    self.music.status = error;
-                }
-            }
-            return true;
         }
         changed
     }
@@ -261,9 +249,8 @@ impl Workspace {
         command: MusicCommand,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let enabled = !self.music.busy
-            && self.music.retry_remaining().is_none()
-            && self.music.playback.as_ref().is_some_and(|p| p.can_control);
+        let enabled =
+            self.music.is_ready() && self.music.playback.as_ref().is_some_and(|p| p.can_control);
         self.icon_button(id, icon, "", false)
             .min_h(px(26.))
             .py(px(2.))
@@ -301,6 +288,8 @@ impl Workspace {
             "Fetching Spotify playback…"
         } else if self.music.connected {
             "No active playback"
+        } else if self.settings.spotify_enabled {
+            "Spotify (idle)"
         } else {
             "Connect Spotify"
         };
@@ -340,6 +329,25 @@ impl Workspace {
                     )
                     .on_click(cx.listener(|this, _, w, cx| this.open_drawer(Drawer::Music, w, cx))),
             )
+            .when(
+                !self.music.connected && self.settings.spotify_enabled,
+                |d| {
+                    let can_sync = self.music.is_ready();
+                    d.child(
+                        self.icon_button("music-bar-sync", Icon::Refresh, "", false)
+                            .min_h(px(26.))
+                            .py(px(2.))
+                            .px(px(7.))
+                            .aria_label("Sync Spotify playback")
+                            .when(!can_sync, |b| b.opacity(0.4))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if can_sync {
+                                    this.sync_music(cx);
+                                }
+                            })),
+                    )
+                },
+            )
             .when(self.music.connected, |d| {
                 d.child(self.music_button(
                     "music-bar-toggle",
@@ -374,12 +382,12 @@ impl Workspace {
             );
         if let Some(remaining) = self.music.retry_remaining() {
             panel = panel.child(div().text_size(px(11.)).child(format!(
-                "Retrying in {}s — no playback requests during this wait.",
+                "Spotify rate limit: wait {}s before refreshing again.",
                 remaining.as_secs().saturating_add(1)
             )));
         }
         if self.music.connected {
-            let available = !self.music.busy && self.music.retry_remaining().is_none();
+            let available = self.music.is_ready();
             panel = panel.child(
                 self.button("music-search", "Search songs (Enter)")
                     .aria_label("Search Spotify songs")
@@ -594,8 +602,11 @@ impl Workspace {
                         .rounded_none()
                         .border_b_1()
                         .border_color(rgb(c.line))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.music_request(MusicCommand::Refresh, cx)
+                        .when(!available, |button| button.opacity(0.4))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if available {
+                                this.sync_music(cx);
+                            }
                         })),
                 )
                 .child(
@@ -618,34 +629,58 @@ impl Workspace {
                 );
             panel = panel.child(secondary_actions);
         } else if !self.music.busy && !self.music.disconnect_pending {
-            panel = panel
-                .child("One-time setup: create a personal app in Spotify for Developers, enable Web API, then paste its Client ID above. No client secret is needed.")
-                .child(
-                    self.button("spotify-dashboard", "Open Spotify developer dashboard ↗")
-                        .on_click(|_, _, cx| cx.open_url("https://developer.spotify.com/dashboard")),
-                )
-                .child(
-                    div()
-                        .text_size(px(11.))
-                        .text_color(rgb(c.muted))
-                        .child("Add this exact redirect URI to that Spotify app:"),
-                )
-                .child(div().text_size(px(11.)).child(spotify::REDIRECT_URI))
-                .child(
-                    self.button("spotify-copy-redirect", "Copy redirect URI")
-                        .on_click(|_, _, cx| {
-                            cx.write_to_clipboard(ClipboardItem::new_string(
-                                spotify::REDIRECT_URI.into(),
-                            ))
-                        }),
-                )
-                .child(
-                    self.button("spotify-connect", "Connect Spotify Premium")
-                        .on_click(cx.listener(|this, _, _, cx| this.connect_music(cx))),
-                )
-                .child(div().text_size(px(11.)).text_color(rgb(c.muted)).child(
-                    "The app owner needs Premium. Add your Spotify account to the app's allowed users. Cmd+A clears the Client ID field.",
-                ));
+            if self.settings.spotify_enabled {
+                let can_sync = self.music.is_ready();
+                panel = panel
+                    .child(div().text_size(px(11.)).text_color(rgb(c.muted)).child(
+                        "Manual mode: shellpresso does not poll or retry Spotify in the background.",
+                    ))
+                    .child(
+                        self.icon_button(
+                            "spotify-sync",
+                            Icon::Refresh,
+                            "Sync Spotify playback",
+                            false,
+                        )
+                        .border_1()
+                        .border_color(rgb(c.line))
+                        .when(!can_sync, |button| button.opacity(0.4))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if can_sync {
+                                this.sync_music(cx);
+                            }
+                        })),
+                    );
+            } else {
+                panel = panel
+                    .child("One-time setup: create a personal app in Spotify for Developers, enable Web API, then paste its Client ID above. No client secret is needed.")
+                    .child(
+                        self.button("spotify-dashboard", "Open Spotify developer dashboard ↗")
+                            .on_click(|_, _, cx| cx.open_url("https://developer.spotify.com/dashboard")),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(11.))
+                            .text_color(rgb(c.muted))
+                            .child("Add this exact redirect URI to that Spotify app:"),
+                    )
+                    .child(div().text_size(px(11.)).child(spotify::REDIRECT_URI))
+                    .child(
+                        self.button("spotify-copy-redirect", "Copy redirect URI")
+                            .on_click(|_, _, cx| {
+                                cx.write_to_clipboard(ClipboardItem::new_string(
+                                    spotify::REDIRECT_URI.into(),
+                                ))
+                            }),
+                    )
+                    .child(
+                        self.button("spotify-connect", "Connect Spotify Premium")
+                            .on_click(cx.listener(|this, _, _, cx| this.connect_music(cx))),
+                    )
+                    .child(div().text_size(px(11.)).text_color(rgb(c.muted)).child(
+                        "The app owner needs Premium. Add your Spotify account to the app's allowed users. Cmd+A clears the Client ID field.",
+                    ));
+            }
         }
         // A saved Client ID may still have a Keychain login left by a failed
         // deletion in an earlier launch, so removal stays reachable.
@@ -694,11 +729,37 @@ pub(super) fn music_time(milliseconds: u64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::music_time;
+    use super::{MusicState, music_time};
+    use std::time::{Duration, Instant};
 
     #[test]
     fn music_time_formats_minutes_and_seconds() {
         assert_eq!(music_time(185_200), "3:05");
         assert_eq!(music_time(0), "0:00");
+    }
+
+    #[test]
+    fn retry_cooldown_expires_without_auto_polling() {
+        let mut state = MusicState::new(true);
+        assert!(state.retry_remaining().is_none());
+        assert!(state.is_ready());
+        state.busy = true;
+        assert!(!state.is_ready());
+        state.busy = false;
+        state.disconnect_pending = true;
+        assert!(!state.is_ready());
+        state.disconnect_pending = false;
+        state.retry = Some((Instant::now(), Duration::from_secs(30)));
+        assert!(state.retry_remaining().is_some());
+        assert!(!state.is_ready());
+        state.retry = Some((
+            Instant::now() - Duration::from_secs(35),
+            Duration::from_secs(30),
+        ));
+        assert!(state.retry_remaining().is_none());
+        assert!(state.is_ready());
+        state.retry = Some((Instant::now(), Duration::ZERO));
+        assert!(state.retry_remaining().is_none());
+        assert!(state.is_ready());
     }
 }

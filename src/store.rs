@@ -9,6 +9,15 @@ use std::{
 };
 
 const DAILY_QUOTES: &str = include_str!("../assets/daily-quotes.json");
+const MAX_SEARCH_ROWS: usize = 200;
+
+fn matches_command_query(command: &str, cwd: &str, query_lower: &str) -> bool {
+    // Skip lowercasing every row when browsing unfiltered history or pins.
+    if query_lower.is_empty() {
+        return true;
+    }
+    command.to_lowercase().contains(query_lower) || cwd.to_lowercase().contains(query_lower)
+}
 
 #[derive(Deserialize)]
 struct DailyQuote {
@@ -87,11 +96,9 @@ impl History {
         let mut matches = Vec::new();
         for row in rows {
             let row = row?;
-            if row.command.to_lowercase().contains(&query)
-                || row.cwd.to_lowercase().contains(&query)
-            {
+            if matches_command_query(&row.command, &row.cwd, &query) {
                 matches.push(row);
-                if matches.len() == 200 {
+                if matches.len() == MAX_SEARCH_ROWS {
                     break;
                 }
             }
@@ -171,11 +178,9 @@ impl History {
         let mut matches = Vec::new();
         for row in rows {
             let row = row?;
-            if row.command.to_lowercase().contains(&query)
-                || row.cwd.to_lowercase().contains(&query)
-            {
+            if matches_command_query(&row.command, &row.cwd, &query) {
                 matches.push(row);
-                if matches.len() == 200 {
+                if matches.len() == MAX_SEARCH_ROWS {
                     break;
                 }
             }

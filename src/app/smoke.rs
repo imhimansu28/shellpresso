@@ -722,7 +722,7 @@ pub(super) fn start_smoke(view: &Entity<Workspace>, window: &mut Window, cx: &mu
             })??;
             Ok(())
         }.await;
-        let report=match &result {Ok(())=>"PASS: native Metal rendering, real zsh, Org fixture, aliases, safe insertion, command timing/exit, SQLite history, native copy/paste/search, automatic tab close on shell exit, live themes, 12 sidebar resizes without prompt/input duplication, split sessions, cross-tab focus, unified search filters/query preservation/safe selection, real output matches/navigation, close/cancel safety, tab overflow, split focus, Org refresh, safely quoted file drops, palette navigation/insertion, tab rename/cancel, one-shot completion, daily quote caching/10 AM rollover, live watermark toggling, compact header/player hit targets, live command/directory tab titles, grouped settings/toggle persistence, Port Doctor filter/inspect/tab/refresh/confirmation/isolation, Cmd+1..8 tab jumping, background failure indicators, pinned folder-scoped history, Git & Projects drawer, and isolated Spotify setup/search validation.".to_string(),Err(e)=>format!("FAIL: {e:#}")};
+        let report=match &result {Ok(())=>"PASS: native Metal rendering, real zsh, Org fixture, aliases, safe insertion, command timing/exit, SQLite history, native copy/paste/search, automatic tab close on shell exit, live themes, 12 sidebar resizes without prompt/input duplication, split sessions, cross-tab focus, unified search filters/query preservation/safe selection, real output matches/navigation, close/cancel safety, tab overflow, split focus, Org refresh, safely quoted file drops, palette navigation/insertion, tab rename/cancel, one-shot completion, daily quote caching/10 AM rollover, live watermark toggling, compact header/player hit targets, live command/directory tab titles, grouped settings/toggle persistence, Port Doctor filter/inspect/tab/refresh/confirmation/isolation, Cmd+1..8 tab jumping, background failure indicators, pinned folder-scoped history, Git & Projects drawer, tab reordering and multi-tab groups, and isolated Spotify setup/search validation.".to_string(),Err(e)=>format!("FAIL: {e:#}")};
         let _ = view.update_in(cx, |_, _, cx| {
             let text = cx.read_from_clipboard().and_then(|item|item.text()).unwrap_or_default();
             if text == "spr_smoke_alias " || text == "shellpresso-osc52" || text == "printf 'clipboard smoke OK\\n'" || text.contains("shellpresso smoke OK") || text.contains("SPR-PROMPT") || text.contains("daily tasks ' notes.org") {
@@ -1375,7 +1375,6 @@ async fn smoke_productivity(
         this.music.connected = true;
         this.settings.music_visible = true;
         this.music.status = "UI fixture only — no Spotify account connected.".into();
-        this.music.polled = Instant::now();
         this.apply_music_event(MusicEvent::Playback(Some(spotify::Playback {
             title: "Fixture track (not live Spotify)".into(),
             artist: "Visual test".into(),
@@ -1459,7 +1458,6 @@ async fn smoke_productivity(
             let theme = this.settings.theme;
             this.settings.theme = 6;
             this.music.playback.as_mut().unwrap().playing = true;
-            this.music.polled = Instant::now();
             window.resize(size(px(1600.), px(780.)));
             this.apply_settings(cx);
             theme
@@ -1500,7 +1498,6 @@ async fn smoke_productivity(
             this.music.status = "Awaiting isolated header click".into();
             this.music.error = false;
             this.music.playback.as_mut().unwrap().playing = playing;
-            this.music.polled = Instant::now();
             cx.notify();
         })?;
         let position =
@@ -1561,7 +1558,6 @@ async fn smoke_productivity(
                 .is_some_and(|(_, tracks)| tracks.len() == 1),
             "search results were not stored"
         );
-        this.music.polled = Instant::now();
         cx.notify();
         Ok(())
     })??;
@@ -1589,7 +1585,6 @@ async fn smoke_productivity(
             message: "Fixture playback unavailable".into(),
             retry_after: Some(Duration::from_secs(30)),
         });
-        this.music.polled = Instant::now() - Duration::from_secs(10);
         this.poll_music();
         assert!(!this.music.busy);
         assert!(this.music.retry_remaining().is_some());
@@ -1610,30 +1605,36 @@ async fn smoke_productivity(
         assert!(this.music_summary().1.contains("Playing"));
         assert!(!this.music.busy && !this.music.error);
         assert!(this.music.retry.is_none());
+        // Connected mode never polls automatically in the background.
+        assert!(!this.poll_music() && !this.music.busy);
         this.apply_music_event(MusicEvent::Playback(None));
         assert_eq!(this.music_summary().0, "No active playback");
         this.music.connected = false;
         this.music.playback = None;
-        // A saved account whose startup restore failed transiently retries
-        // Restore after the delay; the isolated backend rejects the attempt.
+        // Saved accounts stay idle on errors and never auto-retry in the background.
         this.settings.spotify_enabled = true;
+        assert_eq!(this.music_summary().0, "Spotify (idle)");
         this.apply_music_event(MusicEvent::Error {
             message: "Fixture offline".into(),
             retry_after: Some(Duration::ZERO),
         });
-        this.music.polled = Instant::now() - Duration::from_secs(10);
-        this.poll_music();
+        assert!(!this.poll_music() && !this.music.busy);
+        anyhow::ensure!(
+            this.music.status == "Fixture offline",
+            "Spotify auto-retried instead of waiting for manual sync"
+        );
+        // Only an explicit manual sync reaches the worker.
+        this.sync_music(cx);
         anyhow::ensure!(
             this.music.status.contains("isolated"),
-            "transient Spotify restore failure was not retried"
+            "manual Spotify sync did not reach the isolated backend"
         );
-        // Failures that need a reconnect carry no delay and never auto-retry.
+        // Failures that need a reconnect never auto-retry either.
         this.apply_music_event(MusicEvent::Error {
             message: "Fixture authorization rejected".into(),
             retry_after: None,
         });
-        this.music.polled = Instant::now() - Duration::from_secs(10);
-        this.poll_music();
+        assert!(!this.poll_music() && !this.music.busy);
         anyhow::ensure!(
             this.music.status == "Fixture authorization rejected",
             "Spotify retried a failure that needs reconnecting"
@@ -1667,7 +1668,6 @@ async fn smoke_productivity(
             message: "Fixture Keychain deletion failed".into(),
             retry_after: Some(Duration::from_secs(30)),
         });
-        this.music.polled = Instant::now() - Duration::from_secs(10);
         this.poll_music();
         anyhow::ensure!(
             this.music.disconnect_pending
@@ -2148,13 +2148,23 @@ async fn smoke_developer_tools(
 
     // Cleanly exit the two temporary tabs created by this check so downstream
     // smoke steps start from the single baseline session.
+    let baseline_id = view.update_in(cx, |this, _, _| this.sessions[0].id.clone())?;
+    smoke_tab_groups_and_rearrange(view, cx).await?;
+
     let extra_ids: Vec<String> = view.update_in(cx, |this, _, cx| {
-        let ids = this.sessions[1..].iter().map(|s| s.id.clone()).collect();
-        for s in &this.sessions[1..] {
-            s.terminal.update(cx, |t, _| {
-                let _ = t.insert_text("exit");
-                t.send_enter();
-            });
+        let ids = this
+            .sessions
+            .iter()
+            .filter(|s| s.id != baseline_id)
+            .map(|s| s.id.clone())
+            .collect();
+        for s in &this.sessions {
+            if s.id != baseline_id {
+                s.terminal.update(cx, |t, _| {
+                    let _ = t.insert_text("exit");
+                    t.send_enter();
+                });
+            }
         }
         ids
     })?;
@@ -2183,5 +2193,114 @@ async fn smoke_developer_tools(
     eprintln!(
         "PASS: Cmd+1..8 tab jumping, background failure dots, pinned/folder-scoped history, and Git & Projects drawer"
     );
+    Ok(())
+}
+
+async fn smoke_tab_groups_and_rearrange(
+    view: &WeakEntity<Workspace>,
+    cx: &mut AsyncWindowContext,
+) -> Result<()> {
+    let (id0, id1, id2) = view.update_in(cx, |this, _, _| {
+        anyhow::ensure!(
+            this.sessions.len() == 3,
+            "expected 3 open tabs for tab groups check"
+        );
+        Ok::<_, anyhow::Error>((
+            this.sessions[0].id.clone(),
+            this.sessions[1].id.clone(),
+            this.sessions[2].id.clone(),
+        ))
+    })??;
+
+    smoke_key(cx, "cmd-shift-g", None)?;
+    view.update_in(cx, |this, _, cx| -> Result<()> {
+        anyhow::ensure!(
+            this.drawer == Some(Drawer::TabGroups),
+            "Cmd+Shift+G did not open Tab groups & reorder drawer"
+        );
+        this.tab_groups.selected_tabs.clear();
+        this.tab_groups.selected_tabs.insert(id0.clone());
+        this.tab_groups.selected_tabs.insert(id1.clone());
+        cx.notify();
+        Ok(())
+    })??;
+    for ch in "API".chars() {
+        smoke_key(cx, &ch.to_string(), Some(&ch.to_string()))?;
+    }
+    smoke_key(cx, "enter", Some("\n"))?;
+
+    let group_id = view.update_in(cx, |this, _, _| -> Result<u64> {
+        anyhow::ensure!(
+            this.tab_groups.groups.len() == 1 && this.tab_groups.groups[0].name == "API",
+            "multi-tab group was not created"
+        );
+        let gid = this.tab_groups.groups[0].id;
+        anyhow::ensure!(
+            this.sessions[0].group_id == Some(gid)
+                && this.sessions[1].group_id == Some(gid)
+                && this.sessions[2].group_id.is_none(),
+            "selected tabs did not join the new group contiguously"
+        );
+        Ok(gid)
+    })??;
+
+    #[cfg(feature = "visual-check")]
+    cx.update(|window, cx| -> Result<()> {
+        window.draw(cx).clear(cx);
+        window
+            .render_to_image()?
+            .save(settings::data_dir()?.join("ui-tab-groups.png"))?;
+        Ok(())
+    })??;
+
+    // Select tab 2 outside the group, collapse the group, then Cmd+1 back into
+    // it to confirm auto-expand and visual strip indexing.
+    smoke_key(cx, "cmd-3", None)?;
+    view.update_in(cx, |this, _, cx| -> Result<()> {
+        this.toggle_group_collapsed(group_id, cx);
+        anyhow::ensure!(
+            this.tab_groups.groups[0].collapsed,
+            "tab group did not collapse"
+        );
+        anyhow::ensure!(
+            this.tab_strip_index(2) == Some(1),
+            "collapsed group did not fold tab strip indices cleanly"
+        );
+        Ok(())
+    })??;
+    smoke_key(cx, "cmd-1", None)?;
+    view.update_in(cx, |this, _, _| -> Result<()> {
+        anyhow::ensure!(
+            !this.tab_groups.groups[0].collapsed && this.sessions[this.target].id == id0,
+            "Cmd+1 did not focus and auto-expand collapsed group member"
+        );
+        Ok(())
+    })??;
+
+    // Rearrange tabs inside the group via Ctrl+Cmd+Right, then drag/drop tab 2
+    // into the group via drop_tab_on_tab, and ungroup safely without closing shells.
+    smoke_key(cx, "ctrl-cmd-right", None)?;
+    view.update_in(cx, |this, window, cx| -> Result<()> {
+        anyhow::ensure!(
+            this.sessions[0].id == id1
+                && this.sessions[1].id == id0
+                && this.sessions[this.target].id == id0,
+            "Ctrl+Cmd+Right did not reorder active tab while preserving identity"
+        );
+        this.drop_tab_on_tab(&id2, &id0, window, cx);
+        anyhow::ensure!(
+            this.sessions.iter().all(|s| s.group_id == Some(group_id)),
+            "drop_tab_on_tab did not adopt destination group"
+        );
+        this.dissolve_group(group_id, cx);
+        anyhow::ensure!(
+            this.tab_groups.groups.is_empty()
+                && this.sessions.len() == 3
+                && this.sessions.iter().all(|s| s.terminal.read(cx).is_alive()),
+            "ungrouping closed or lost terminal sessions"
+        );
+        Ok(())
+    })??;
+    smoke_key(cx, "escape", None)?;
     Ok(())
 }

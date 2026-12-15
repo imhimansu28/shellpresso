@@ -86,6 +86,20 @@ impl Workspace {
         cx.notify();
     }
 
+    fn open_tab_dirs(&self) -> HashSet<PathBuf> {
+        let mut dirs = HashSet::with_capacity(self.sessions.len() * 2);
+        for session in self.sessions.iter().filter(|s| !s.exited) {
+            let raw = PathBuf::from(&session.cwd);
+            // Store both raw and canonical paths so symlinked folders match in O(1)
+            // during paint without running fs::canonicalize per project row.
+            if let Ok(canon) = std::fs::canonicalize(&raw) {
+                dirs.insert(canon);
+            }
+            dirs.insert(raw);
+        }
+        dirs
+    }
+
     fn matching_tab_index(&self, dir: &Path) -> Option<usize> {
         let target = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
         self.sessions.iter().position(|s| {
@@ -226,6 +240,7 @@ impl Workspace {
             ));
         }
 
+        let open_tabs = self.open_tab_dirs();
         let mut shown_files_header = false;
         let mut shown_projects_header = false;
         for (index, item) in items.into_iter().enumerate() {
@@ -316,7 +331,7 @@ impl Workspace {
                         shown_projects_header = true;
                         panel = panel.child(section_label("Worktrees & recent folders", c.muted));
                     }
-                    let open_tab = self.matching_tab_index(&project.path);
+                    let has_open_tab = open_tabs.contains(&project.path);
                     let dir = project.path.clone();
                     let org_path = project
                         .org_candidate
@@ -325,7 +340,7 @@ impl Workspace {
                     let mut actions = div().flex().flex_wrap().gap_1().child(
                         self.button(
                             ("git-project-open", index),
-                            if open_tab.is_some() {
+                            if has_open_tab {
                                 "Go to tab"
                             } else {
                                 "Open tab"
