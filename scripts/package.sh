@@ -77,6 +77,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSPrincipalClass</key><string>NSApplication</string>
+<key>NSAppleEventsUsageDescription</key><string>shellpresso uses Apple Events to read and control playback in your local Spotify app when enabled.</string>
 </dict></plist>
 PLIST
 if [[ ! -f .build/AppIcon.icns || scripts/icon.swift -nt .build/AppIcon.icns ]]; then
@@ -96,6 +97,7 @@ rm -rf "$APP/Contents/Resources/terminfo"
 /usr/bin/tic -x -o "$APP/Contents/Resources/terminfo" .build/ghostty.terminfo
 cp vendor/gpui-libghostty/vendor/ghostty/src/shell-integration/zsh/ghostty-integration "$APP/Contents/Resources/ghostty/shell-integration/zsh/"
 cp .build/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+cp LICENSE "$APP/Contents/Resources/LICENSE"
 cp THIRD_PARTY_NOTICES.md "$APP/Contents/Resources/"
 cp vendor/GPL-3.0.txt "$APP/Contents/Resources/"
 cp vendor/gpui-pre/LICENSE-APACHE "$APP/Contents/Resources/GPUI-LICENSE-APACHE"

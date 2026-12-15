@@ -88,27 +88,60 @@ scripts/             bootstrap, build, package, smoke, install
 vendor/              gpui-libghostty, gpui-pre, fzf-tab (local patches: vendor/PATCHES.md)
 ```
 
-## Build and install
+## Install
 
-Requires **Apple Silicon macOS**, **Rust 1.96+**, and **Xcode Command Line Tools**. The first build downloads Zig `0.16.0` into `.tools/` (SHA-256 verified) to compile `libghostty`.
+Both paths require an **Apple Silicon Mac running macOS 14 or later**.
+
+### Build from source (recommended)
+
+Requires **Rust 1.96+** and **Xcode Command Line Tools**. The first build downloads Zig `0.16.0` into `.tools/` (SHA-256 verified) to compile `libghostty`. The app is ad-hoc signed on your Mac, so this path avoids the Gatekeeper warning for downloaded apps.
 
 ```sh
-./scripts/package.sh   # build dist/shellpresso.app (release)
-./scripts/smoke.sh     # run isolated end-to-end verification against dist/shellpresso.app
-./scripts/install.sh   # transactionally install to ~/Applications/shellpresso.app
+git clone https://github.com/imhimansu28/shellpresso.git
+cd shellpresso
+./scripts/package.sh --no-default-features && ./scripts/install.sh
 ```
 
-To compile a release binary without the `--smoke-test` harness compiled in, pass `--no-default-features` to `package.sh`. Because builds are ad-hoc signed locally (`codesign --sign -`), building from source on your Mac runs with zero Gatekeeper prompts; if distributing prebuilt `.app` archives externally, sign and notarize with an Apple Developer ID first.
+The installer places the app at `~/Applications/shellpresso.app`.
 
-Verification suite before committing:
+### Download a prebuilt release
+
+1. Download `shellpresso-v0.1.0-macos-arm64.zip` and its matching `.zip.sha256` file from [GitHub Releases](https://github.com/imhimansu28/shellpresso/releases). In the download directory, verify the ZIP before extracting it:
+
+   ```sh
+   shasum -a 256 -c shellpresso-v0.1.0-macos-arm64.zip.sha256
+   ```
+
+2. Unzip the archive and move `shellpresso.app` to `~/Applications` (create that folder if needed).
+3. The release is ad-hoc signed, not notarized. If you trust the download, remove quarantine **only for this app**, then open it:
+
+   ```sh
+   xattr -dr com.apple.quarantine ~/Applications/shellpresso.app
+   ```
+
+### Verify a local build
 
 ```sh
+./scripts/bootstrap.sh
 export ZIG="$PWD/.tools/zig/zig"
 cargo fmt --all -- --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
-./scripts/smoke.sh
+./scripts/package.sh && ./scripts/smoke.sh
 ```
+
+The smoke test needs the default features enabled. The release workflow runs it before rebuilding the bundle without the test harness for distribution.
+
+### Publish a release
+
+Review, stage, and commit the release changes on `main`, then push `main`. For the first release, make the repository public after reviewing what will be exposed, including its history. Tag the release commit with `v` followed by the version in `Cargo.toml`:
+
+```sh
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+The **Release** workflow runs unit tests and the packaged smoke test on Apple Silicon macOS, then publishes the ZIP and SHA-256 checksum to GitHub Releases if both pass.
 
 ## Shortcuts
 

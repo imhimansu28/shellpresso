@@ -10,6 +10,24 @@ use std::{
 /// Default terminal/task font size (pt) and zoom bounds.
 pub const DEFAULT_FONT_SIZE: f32 = 12.0;
 pub const FONT_SIZE_RANGE: std::ops::RangeInclusive<f32> = 9.0..=32.0;
+pub const FONT_OPTIONS: [&str; 9] = [
+    "Fira Code iScript",
+    "Fira Code",
+    "Menlo",
+    "SF Mono",
+    "Cascadia Code",
+    "KopiBlend Nerd Font",
+    "KopiSharp Nerd Font",
+    "KopiFlow Nerd Font",
+    "KopiSlim Nerd Font",
+];
+
+pub fn is_kopi_font(font: &str) -> bool {
+    matches!(
+        font,
+        "KopiBlend Nerd Font" | "KopiSharp Nerd Font" | "KopiFlow Nerd Font" | "KopiSlim Nerd Font"
+    )
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
@@ -140,6 +158,9 @@ impl Settings {
             } else {
                 "font-style-bold = Bold\n"
             });
+        } else if is_kopi_font(&font) {
+            // Kopi builds include custom OpenType programming ligatures in calt.
+            s.push_str("font-feature = calt\n");
         }
         // Ghostty strips only the outer quotes of a path value and decodes no
         // escapes, so write the path literally. The caller rejects control
@@ -367,6 +388,15 @@ mod tests {
         assert!(config.contains("font-style = SemiBold\n"));
         assert!(config.contains("font-style-bold = Bold\n"));
         assert!(config.contains("font-style-italic = SemiBold Italic\n"));
+        let kopi = Settings {
+            font_family: "KopiBlend Nerd Font".into(),
+            italic: false,
+            ..Settings::default()
+        };
+        let kopi_config = kopi.terminal_config("/tmp/logo.png");
+        assert!(kopi_config.contains("font-family = \"KopiBlend Nerd Font\"\n"));
+        assert!(kopi_config.contains("font-style = Regular\n"));
+        assert!(kopi_config.contains("font-feature = calt\n"));
         let config = settings.terminal_config("/tmp/terminal logo.png");
         assert!(config.contains("background-image = \"/tmp/terminal logo.png\""));
         assert!(config.contains("background-image-position = center"));

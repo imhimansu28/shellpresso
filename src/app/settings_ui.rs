@@ -213,16 +213,7 @@ impl Workspace {
                 );
             }
             SettingsGroup::Font => {
-                for (index, font) in [
-                    "Fira Code iScript",
-                    "Fira Code",
-                    "Menlo",
-                    "SF Mono",
-                    "Cascadia Code",
-                ]
-                .into_iter()
-                .enumerate()
-                {
+                for (index, font) in settings::FONT_OPTIONS.into_iter().enumerate() {
                     let selected = self.settings.font_family == font;
                     content = content.child(
                         self.radio_option(("font", index), font, selected)
@@ -234,12 +225,20 @@ impl Workspace {
                             })),
                     );
                 }
+                // Show a brief feature summary for fonts with custom OpenType styling.
                 if self.settings.font_family == "Cascadia Code" {
                     content = content.child(
                         div()
                             .text_size(px(11.))
                             .text_color(rgb(c.muted))
                             .child("SemiBold · cursive italics (ss01) · ligatures (calt)"),
+                    );
+                } else if settings::is_kopi_font(&self.settings.font_family) {
+                    content = content.child(
+                        div()
+                            .text_size(px(11.))
+                            .text_color(rgb(c.muted))
+                            .child("Kopi suite · cursive italics · ligatures (calt) · Nerd Font"),
                     );
                 }
                 content = content
