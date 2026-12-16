@@ -219,8 +219,10 @@ impl Workspace {
                         self.radio_option(("font", index), font, selected)
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.settings.font_family = font.into();
+                                // Default cursive-capable fonts to italic; toggle below switches anytime.
                                 this.settings.italic =
-                                    matches!(font, "Fira Code iScript" | "Cascadia Code");
+                                    matches!(font, "Fira Code iScript" | "Cascadia Code")
+                                        || settings::is_kopi_font(font);
                                 this.apply_settings(cx);
                             })),
                     );
@@ -239,6 +241,23 @@ impl Workspace {
                             .text_size(px(11.))
                             .text_color(rgb(c.muted))
                             .child("Kopi suite · cursive italics · ligatures (calt) · Nerd Font"),
+                    );
+                }
+                // Weight selector (Regular / Medium / SemiBold / Bold) for all font variants.
+                let mut weight_row = div().flex().flex_wrap().items_center().gap_1();
+                for (index, weight) in settings::FONT_WEIGHTS.into_iter().enumerate() {
+                    let active = self.settings.font_weight == weight;
+                    weight_row = weight_row.child(
+                        self.button(("font-weight", index), weight)
+                            .min_h(px(24.))
+                            .py(px(2.))
+                            .px(px(7.))
+                            .text_size(px(11.))
+                            .when(active, |b| b.bg(rgb(c.selection)).text_color(rgb(c.fg)))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.settings.font_weight = weight.into();
+                                this.apply_settings(cx);
+                            })),
                     );
                 }
                 content = content
@@ -278,6 +297,7 @@ impl Workspace {
                                     .on_click(cx.listener(|this, _, _, cx| this.reset_font(cx))),
                             ),
                     )
+                    .child(weight_row)
                     .child(
                         self.toggle("italic", "Italic font", self.settings.italic)
                             .on_click(cx.listener(|this, _, _, cx| {

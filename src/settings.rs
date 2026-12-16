@@ -10,23 +10,58 @@ use std::{
 /// Default terminal/task font size (pt) and zoom bounds.
 pub const DEFAULT_FONT_SIZE: f32 = 12.0;
 pub const FONT_SIZE_RANGE: std::ops::RangeInclusive<f32> = 9.0..=32.0;
-pub const FONT_OPTIONS: [&str; 9] = [
+pub const FONT_OPTIONS: [&str; 13] = [
     "Fira Code iScript",
     "Fira Code",
     "Menlo",
     "SF Mono",
     "Cascadia Code",
+    "Kopi Blend",
+    "Kopi Sharp",
+    "Kopi Flow",
+    "Kopi Slim",
     "KopiBlend Nerd Font",
     "KopiSharp Nerd Font",
     "KopiFlow Nerd Font",
     "KopiSlim Nerd Font",
 ];
+pub const FONT_WEIGHTS: [&str; 4] = ["Regular", "Medium", "SemiBold", "Bold"];
 
 pub fn is_kopi_font(font: &str) -> bool {
     matches!(
         font,
-        "KopiBlend Nerd Font" | "KopiSharp Nerd Font" | "KopiFlow Nerd Font" | "KopiSlim Nerd Font"
+        "Kopi Blend"
+            | "Kopi Sharp"
+            | "Kopi Flow"
+            | "Kopi Slim"
+            | "KopiBlend Nerd Font"
+            | "KopiSharp Nerd Font"
+            | "KopiFlow Nerd Font"
+            | "KopiSlim Nerd Font"
     )
+}
+
+/// Resolve the exact macOS ATS family and style for a Kopi weight/italic combo.
+fn kopi_face(base: &str, weight: &str, italic: bool) -> (String, &'static str) {
+    let style = if italic { "Italic" } else { "Regular" };
+    match weight {
+        // Iosevka and Nerd Font Patcher register Medium/SemiBold as sibling families.
+        "Medium" => (format!("{base} Medium"), style),
+        "SemiBold" => {
+            // Standard Iosevka uses "Semibold"; Nerd Font Patcher uses "SemiBold".
+            let suffix = if base.ends_with("Nerd Font") {
+                "SemiBold"
+            } else {
+                "Semibold"
+            };
+            (format!("{base} {suffix}"), style)
+        }
+        "Bold" => (
+            base.to_string(),
+            if italic { "Bold Italic" } else { "Bold" },
+        ),
+        _ => (base.to_string(), style),
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -34,6 +69,7 @@ pub fn is_kopi_font(font: &str) -> bool {
 pub struct Settings {
     pub theme: usize,
     pub font_family: String,
+    pub font_weight: String,
     pub italic: bool,
     pub font_size: f32,
     pub line_adjust: i32,
@@ -53,6 +89,7 @@ impl Default for Settings {
         Self {
             theme: 0,
             font_family: "Fira Code iScript".into(),
+            font_weight: "Regular".into(),
             italic: true,
             font_size: DEFAULT_FONT_SIZE,
             line_adjust: -1,
@@ -136,20 +173,54 @@ impl Settings {
     pub fn terminal_config(&self, watermark_path: &str) -> String {
         let c = self.colors();
         let font = self.font_family.replace(['\n', '\r', '"'], "");
+        let weight = self.font_weight.as_str();
         // Cascadia's cursive glyphs need ss01; its installed variable faces
         // expose real SemiBold styles instead of synthetic thickening.
         let cascadia = font == "Cascadia Code";
-        let style = match (cascadia, self.italic) {
-            (true, true) => "SemiBold Italic",
-            (true, false) => "SemiBold",
-            (false, true) => "Italic",
-            (false, false) => "Regular",
+        let kopi = is_kopi_font(&font);
+        let (resolved_family, style) = if kopi {
+            kopi_face(&font, weight, self.italic)
+        } else if cascadia {
+            let w = if weight == "Regular" {
+                "SemiBold"
+            } else {
+                weight
+            };
+            let st = match (w, self.italic) {
+                ("Medium", true) => "Medium Italic",
+                ("Medium", false) => "Medium",
+                ("Bold", true) => "Bold Italic",
+                ("Bold", false) => "Bold",
+                (_, true) => "SemiBold Italic",
+                (_, false) => "SemiBold",
+            };
+            (font.clone(), st)
+        } else {
+            let st = match (weight, self.italic) {
+                ("Medium", true) => "Medium Italic",
+                ("Medium", false) => "Medium",
+                ("SemiBold", true) => "SemiBold Italic",
+                ("SemiBold", false) => "SemiBold",
+                ("Bold", true) => "Bold Italic",
+                ("Bold", false) => "Bold",
+                (_, true) => "Italic",
+                (_, false) => "Regular",
+            };
+            (font.clone(), st)
         };
         // clipboard-write = allow (Ghostty's default): TUIs like Textual copy
         // their own selection via OSC 52. Reads stay behind the deny-by-default policy.
         let mut s = format!(
             "background = #{:06x}\nforeground = #{:06x}\ncursor-color = #{:06x}\nselection-background = #{:06x}\nselection-foreground = #{:06x}\nfont-family = \"{}\"\nfont-style = {}\nfont-size = {}\nadjust-cell-height = {}\nwindow-padding-x = 12\nwindow-padding-y = 10\nscrollback-limit-bytes = 20000000\nshell-integration = none\nclipboard-read = ask\nclipboard-write = allow\ncopy-on-select = false\n",
-            c.bg, c.fg, c.accent, c.selection, c.fg, font, style, self.font_size, self.line_adjust
+            c.bg,
+            c.fg,
+            c.accent,
+            c.selection,
+            c.fg,
+            resolved_family,
+            style,
+            self.font_size,
+            self.line_adjust
         );
         if cascadia {
             s.push_str("font-feature = calt, ss01\nfont-family-italic = Cascadia Code\nfont-style-italic = SemiBold Italic\nfont-family-bold = Cascadia Code\nfont-family-bold-italic = Cascadia Code\nfont-style-bold-italic = Bold Italic\n");
@@ -158,9 +229,13 @@ impl Settings {
             } else {
                 "font-style-bold = Bold\n"
             });
-        } else if is_kopi_font(&font) {
-            // Kopi builds include custom OpenType programming ligatures in calt.
-            s.push_str("font-feature = calt\n");
+        } else if kopi {
+            // Bind Kopi's explicit italic/bold faces and OpenType programming ligatures.
+            let (italic_fam, italic_st) = kopi_face(&font, weight, true);
+            let bold_st = if self.italic { "Bold Italic" } else { "Bold" };
+            s.push_str(&format!(
+                "font-feature = calt\nfont-family-italic = \"{italic_fam}\"\nfont-style-italic = {italic_st}\nfont-family-bold = \"{font}\"\nfont-style-bold = {bold_st}\nfont-family-bold-italic = \"{font}\"\nfont-style-bold-italic = Bold Italic\n"
+            ));
         }
         // Ghostty strips only the outer quotes of a path value and decodes no
         // escapes, so write the path literally. The caller rejects control
@@ -390,13 +465,27 @@ mod tests {
         assert!(config.contains("font-style-italic = SemiBold Italic\n"));
         let kopi = Settings {
             font_family: "KopiBlend Nerd Font".into(),
-            italic: false,
+            font_weight: "SemiBold".into(),
+            italic: true,
             ..Settings::default()
         };
         let kopi_config = kopi.terminal_config("/tmp/logo.png");
-        assert!(kopi_config.contains("font-family = \"KopiBlend Nerd Font\"\n"));
-        assert!(kopi_config.contains("font-style = Regular\n"));
+        assert!(kopi_config.contains("font-family = \"KopiBlend Nerd Font SemiBold\"\n"));
+        assert!(kopi_config.contains("font-style = Italic\n"));
+        assert!(kopi_config.contains("font-style-bold = Bold Italic\n"));
         assert!(kopi_config.contains("font-feature = calt\n"));
+        let kopi_std = Settings {
+            font_family: "Kopi Flow".into(),
+            font_weight: "SemiBold".into(),
+            italic: false,
+            ..Settings::default()
+        };
+        let kopi_std_config = kopi_std.terminal_config("/tmp/logo.png");
+        assert!(kopi_std_config.contains("font-family = \"Kopi Flow Semibold\"\n"));
+        assert!(kopi_std_config.contains("font-style = Regular\n"));
+        assert!(kopi_std_config.contains("font-family-italic = \"Kopi Flow Semibold\"\n"));
+        assert!(kopi_std_config.contains("font-style-italic = Italic\n"));
+        assert!(kopi_std_config.contains("font-style-bold = Bold\n"));
         let config = settings.terminal_config("/tmp/terminal logo.png");
         assert!(config.contains("background-image = \"/tmp/terminal logo.png\""));
         assert!(config.contains("background-image-position = center"));

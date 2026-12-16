@@ -642,8 +642,17 @@ pub(super) fn task_font(settings: &Settings) -> Font {
     if settings.italic {
         font.style = FontStyle::Italic;
     }
+    font.weight = match settings.font_weight.as_str() {
+        "Medium" => FontWeight::MEDIUM,
+        "SemiBold" => FontWeight::SEMIBOLD,
+        "Bold" => FontWeight::BOLD,
+        _ => FontWeight::NORMAL,
+    };
     if settings.font_family == "Cascadia Code" {
-        font.weight = FontWeight::SEMIBOLD;
+        // Keep Cascadia's SemiBold default when the weight selector is still at Regular.
+        if settings.font_weight == "Regular" {
+            font.weight = FontWeight::SEMIBOLD;
+        }
         font.features = FontFeatures(vec![("calt".into(), 1), ("ss01".into(), 1)].into());
     } else if crate::settings::is_kopi_font(&settings.font_family) {
         // Enable Kopi programming ligatures in the Tasks pane as well.
@@ -708,10 +717,11 @@ mod tests {
         assert_eq!(font.weight, FontWeight::NORMAL);
         assert!(font.features.tag_value_list().is_empty());
         settings.font_family = "KopiFlow Nerd Font".into();
+        settings.font_weight = "Bold".into();
         let kopi_font = task_font(&settings);
         assert_eq!(kopi_font.family.as_ref(), "KopiFlow Nerd Font");
         assert_eq!(kopi_font.style, FontStyle::Normal);
-        assert_eq!(kopi_font.weight, FontWeight::NORMAL);
+        assert_eq!(kopi_font.weight, FontWeight::BOLD);
         assert_eq!(kopi_font.features.tag_value_list(), &[("calt".into(), 1)]);
     }
 
